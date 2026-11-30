@@ -1,0 +1,127 @@
+name: Package repositories
+
+# Builds the APT and RPM repositories of every published release
+# (packaging/repo/build.sh) and pushes them to apt/ and rpm/ on the gh-pages branch.
+# dnf reads rpm/ from GitHub Pages, apt reads apt/ through github.com. The packages
+# themselves stay in the releases.
+#
+# gh-pages also holds the state between runs, so a run only downloads the packages of
+# new releases. CI starts this workflow after it published a release; workflow_dispatch
+# with force rebuilds both repositories.
+#
+# Pull requests build with a throwaway key and publish nothing; the smoke test installs
+# the newest and the oldest release from the new repositories either way.
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/package-repos.yaml
+      - packaging/apt/**
+      - packaging/gpg.asc
+      - packaging/repo/**
+      - packaging/rpm/**
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/package-repos.yaml
+      - packaging/apt/**
+      - packaging/gpg.asc
+      - packaging/repo/**
+      - packaging/rpm/**
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild both repositories, also without new releases
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: package-repos-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  publish:
+    name: Build and publish
+    runs-on: ubuntu-26.04
+    environment: ${{ github.event_name != 'pull_request' && 'Publish' || '' }}
+    permissions:
+      contents: write # gh-pages
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: 'false'
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends apt-utils createrepo-c rpm
+
+      # The published site, with the state of the last run; empty before the first one.
+      - name: Check out gh-pages
+        run: |
+          if git ls-remote --exit-code --heads "https://github.com/${GH_REPO}.git" gh-pages >/dev/null; then
+            git clone --quiet --depth 1 --branch gh-pages "https://github.com/${GH_REPO}.git" site
+          else
+            git init --quiet --initial-branch gh-pages site
+          fi
+
+      - name: Import GPG key
+        if: env.PUBLISH == 'true'
+        env:
+          GPG_KEY: ${{ secrets.GPG_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.NFPM_PASSPHRASE }}
+        run: |
+          key="${RUNNER_TEMP}/gpg-private.asc"
+          printf '%s\n' "${GPG_KEY}" > "${key}"
+          gpg --batch --pinentry-mode loopback --passphrase-fd 0 --import "${key}" <<< "${GPG_PASSPHRASE}"
+          rm -f "${key}"
+          echo "GPG_FINGERPRINT=1F34F95B4F30BC5B06E0D7CC3F619F17002790D8" >> "$GITHUB_ENV"
+          cp packaging/gpg.asc "${RUNNER_TEMP}/signing-key.asc"
+
+      # Pull requests: the same signing steps with a key that exists only in this run.
+      - name: Create throwaway GPG key
+        if: env.PUBLISH != 'true'
+        run: |
+          fingerprint="$(gpg --batch --status-fd 1 --passphrase '' \
+            --quick-gen-key "throwaway ${GITHUB_RUN_ID}" rsa3072 sign 1d |
+            awk '$2 == "KEY_CREATED" { print $4 }')"
+          gpg --armor --export "${fingerprint}" > "${RUNNER_TEMP}/signing-key.asc"
+          echo "GPG_FINGERPRINT=${fingerprint}" >> "$GITHUB_ENV"
+
+      - name: Build repositories
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          # The throwaway key has no passphrase.
+          GPG_PASSPHRASE: ${{ env.PUBLISH == 'true' && secrets.NFPM_PASSPHRASE || '' }}
+          FORCE: ${{ inputs.force || github.event_name == 'pull_request' }}
+        run: packaging/repo/build.sh site
+
+      - name: Smoke test
+        run: packaging/repo/smoke-test.sh site "${RUNNER_TEMP}/signing-key.asc"
+
+      # One commit, so GitHub Pages and github.com switch to the new indices together.
+      - name: Push gh-pages
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd site
+          git add --all apt rpm
+          if git diff --cached --quiet; then
+            echo "gh-pages is up to date"
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "Update package repositories from ${GITHUB_REPOSITORY}@${GITHUB_SHA}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" HEAD:gh-pages
+
+      - name: Remove GPG key
+        if: always()
+        run: gpgconf --kill gpg-agent && rm -rf "${HOME}/.gnupg"

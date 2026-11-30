@@ -1,6 +1,6 @@
 Types: deb
-URIs: https://github.com/jkroepke/openvpn-auth-oauth2/releases/latest/download
-Suites: ./
+URIs: https://github.com/jkroepke/
+Suites: openvpn-auth-oauth2/raw/gh-pages/apt/
 Signed-By:
     -----BEGIN PGP PUBLIC KEY BLOCK-----
     .

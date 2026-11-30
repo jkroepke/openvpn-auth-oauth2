@@ -146,3 +146,19 @@ For `client-pending-auth` URL validation:
 
 The source evidence is pinned to OpenVPN commit
 [`a6537f7549f70f16bb2efd5c0683e0e94a236f0c`](https://github.com/OpenVPN/openvpn/commit/a6537f7549f70f16bb2efd5c0683e0e94a236f0c).
+
+## Package repositories
+
+`.github/workflows/package-repos.yaml` runs `packaging/repo/build.sh`, which
+indices the `.deb` and `.rpm` assets of every stable release into `apt/` and
+`rpm/` on the `gh-pages` branch; no package is ever copied. dnf reads `rpm/`
+from GitHub Pages and downloads each package from its `xml:base`. apt reads
+`apt/` through `https://github.com/jkroepke/` with the suite
+`openvpn-auth-oauth2/raw/gh-pages/apt/`, because a `Filename` is relative to
+the repository URI and GitHub Pages can't redirect to the release assets. Keep
+everything else on `gh-pages` free for other Pages content, and never move
+`apt/` or `rpm/`: users' `.sources` and `.repo` files point at them. The
+repositories start at v1.6.0 (older amd64 `.deb` files contain the arm64
+binary), skip the amd64v2 packages of v1.28.x and the unsigned RPMs before
+v1.16.0. `packaging/repo/smoke-test.sh` installs the newest and the oldest
+release on Debian, Fedora and Rocky Linux.

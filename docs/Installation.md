@@ -4,22 +4,10 @@ This document provides detailed instructions on how to install `openvpn-auth-oau
 
 ## Installing via Linux Packages
 
-We provide DEB/RPM packages for Linux distributions. You can download the latest package from our [releases page](https://github.com/jkroepke/openvpn-auth-oauth2/releases/latest).
-
-### For Debian based distributions:
-
-openvpn-auth-oauth2 provides an APT repository for Debian based distributions. You can add the repository to your system and install the package using the following commands:
-
-```bash
-curl -L https://raw.githubusercontent.com/jkroepke/openvpn-auth-oauth2/refs/heads/main/packaging/apt/openvpn-auth-oauth2.sources | sudo tee /etc/apt/sources.list.d/openvpn-auth-oauth2.sources
-sudo apt update
-sudo apt install openvpn-auth-oauth2
-```
-
-> [!NOTE]
-> The APT repository tracks the latest release. To pin a specific version, use
-> `https://github.com/jkroepke/openvpn-auth-oauth2/releases/download/vX.Y.Z` as
-> the URI in the sources file.
+We provide DEB and RPM packages for Linux on AMD64 and ARM64, through an APT and
+a dnf repository. Both carry every release since v1.6.0, so you can pin or
+downgrade a version. The packages themselves are the assets of the
+[GitHub releases](https://github.com/jkroepke/openvpn-auth-oauth2/releases).
 
 > [!NOTE]
 > Linux AMD64 and ARM64 DEB and RPM packages include the matching stable
@@ -27,32 +15,59 @@ sudo apt install openvpn-auth-oauth2
 > the release archive. Packages and archives for other operating systems and
 > architectures contain only the `openvpn-auth-oauth2` service.
 
-**Alternatively, you can install the DEB package manually:**
-
-1. Download the DEB package from the releases page.
-2. Open a terminal.
-3. Navigate to the directory where you downloaded the package.
-4. Install the package using the following command:
+### Debian and Ubuntu
 
 ```bash
-sudo dpkg -i <package_file>.deb
+curl -fsSL https://jkroepke.github.io/openvpn-auth-oauth2/apt/openvpn-auth-oauth2.sources \
+  | sudo tee /etc/apt/sources.list.d/openvpn-auth-oauth2.sources
+sudo apt update
+sudo apt install openvpn-auth-oauth2
 ```
 
-Replace `<package_file>` with the name of the downloaded file.
+The `.sources` file contains the signing key, so no separate key download is
+needed.
 
-### For RedHat based distributions:
+An older release: `apt list -a openvpn-auth-oauth2` shows all versions, and
+`sudo apt install --allow-downgrades openvpn-auth-oauth2=<version>` installs
+one.
 
-1. Download the RPM package from the releases page.
-2. Open a terminal.
-3. Navigate to the directory where you downloaded the package.
-4. Install the package using the following command:
+> [!IMPORTANT]
+> Until v2.3.4, the APT repository was published with each release, under
+> `https://github.com/jkroepke/openvpn-auth-oauth2/releases/latest/download`.
+> Later releases no longer have it. If
+> `/etc/apt/sources.list.d/openvpn-auth-oauth2.sources` still has that URI,
+> download the file again with the commands above.
 
+### RHEL, Rocky Linux, AlmaLinux and Fedora
 
 ```bash
-sudo yum localinstall <package_file>.rpm
+sudo curl -fsSL -o /etc/yum.repos.d/openvpn-auth-oauth2.repo \
+  https://jkroepke.github.io/openvpn-auth-oauth2/rpm/openvpn-auth-oauth2.repo
+sudo dnf install openvpn-auth-oauth2
 ```
 
-Replace `<package_file>` with the name of the downloaded file.
+An older release: `dnf list --showduplicates openvpn-auth-oauth2` shows all
+versions, and `sudo dnf install openvpn-auth-oauth2-<version>` installs one.
+RPM packages before v1.16.0 are not signed and not in the repository.
+
+### Signing key
+
+One key signs the packages and both repositories: [`packaging/gpg.asc`](https://github.com/jkroepke/openvpn-auth-oauth2/blob/main/packaging/gpg.asc),
+fingerprint `1F34 F95B 4F30 BC5B 06E0 D7CC 3F61 9F17 0027 90D8`.
+
+### Without a repository
+
+Download the package for your architecture from the
+[releases page](https://github.com/jkroepke/openvpn-auth-oauth2/releases/latest)
+and install it:
+
+```bash
+sudo apt install ./<package_file>.deb
+# or
+sudo dnf install ./<package_file>.rpm
+```
+
+Nothing updates a package installed this way.
 
 ## Installing via Container Image
 

@@ -47,15 +47,15 @@ On a Debian-based system, install the current release from the project's APT
 repository:
 
 ```bash
-curl -L https://raw.githubusercontent.com/jkroepke/openvpn-auth-oauth2/refs/heads/main/packaging/apt/openvpn-auth-oauth2.sources \
+curl -fsSL https://jkroepke.github.io/openvpn-auth-oauth2/apt/openvpn-auth-oauth2.sources \
   | sudo tee /etc/apt/sources.list.d/openvpn-auth-oauth2.sources
 sudo apt update
 sudo apt install openvpn-auth-oauth2
 ```
 
-For RPM packages or a source build, see [Installation](Installation). Do not
-start the service yet; it requires the OIDC and OpenVPN settings from the next
-steps.
+For the dnf repository on RHEL and Fedora, or a source build, see
+[Installation](Installation). Do not start the service yet; it requires the OIDC
+and OpenVPN settings from the next steps.
 
 ## 3. Register the OIDC application
 
