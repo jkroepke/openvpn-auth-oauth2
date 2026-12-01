@@ -121,6 +121,12 @@ func setupOpenVPNClient(
 		return nil, nil, nil, fmt.Errorf("error creating oauth2 provider: %w", err)
 	}
 
+	if conf.OAuth2.RefreshNonce != config.OAuth2RefreshNonceAuto {
+		logger.LogAttrs(ctx, slog.LevelWarn, "oauth2.refresh-nonce is deprecated and has no effect; remove it from the configuration",
+			slog.String("refresh-nonce", conf.OAuth2.RefreshNonce.String()),
+		)
+	}
+
 	openvpnClient := openvpn.New(logger, conf, appMetrics)
 
 	stateCrypto, err := crypto.NewWithMaxAge(conf.HTTP.Secret.String(), conf.OpenVPN.AuthPendingTimeout)

@@ -144,7 +144,7 @@ Usage of openvpn-auth-oauth2:
   --oauth2.provider string
         oauth2 provider (env: OPENVPN_AUTH_OAUTH2_OAUTH2_PROVIDER) (default "generic")
   --oauth2.refresh-nonce value
-        Controls nonce behavior on refresh token requests. Options: auto (try with nonce, retry without on error), empty (always use empty nonce), equal (use same nonce as initial auth). (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_NONCE) (default auto)
+        Deprecated, has no effect. A refresh always expects the nonce of the initial login and accepts a refreshed ID token without a nonce. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_NONCE) (default auto)
   --oauth2.refresh.enabled
         If true, openvpn-auth-oauth2 stores refresh tokens and will use it do an non-interaction reauth. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_ENABLED)
   --oauth2.refresh.expires duration

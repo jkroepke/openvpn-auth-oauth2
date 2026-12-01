@@ -283,12 +283,16 @@ func (s *OAuth2AuthStyle) UnmarshalText(text []byte) error {
 	return nil
 }
 
+// OAuth2RefreshNonce is the value of the deprecated oauth2.refresh-nonce option.
+//
+// Deprecated: the option has no effect. A refresh always expects the nonce of
+// the initial login, and a refreshed ID token without a nonce is accepted.
 type OAuth2RefreshNonce int
 
 const (
-	OAuth2RefreshNonceAuto  OAuth2RefreshNonce = iota // Try the original nonce, then retry without it if nonce validation fails.
-	OAuth2RefreshNonceEmpty                           // Always use an empty nonce for refresh requests.
-	OAuth2RefreshNonceEqual                           // Use the same nonce as the initial authentication.
+	OAuth2RefreshNonceAuto  OAuth2RefreshNonce = iota // Default. Kept for config compatibility.
+	OAuth2RefreshNonceEmpty                           // Kept for config compatibility; no effect.
+	OAuth2RefreshNonceEqual                           // Kept for config compatibility; no effect.
 )
 
 // String returns the string representation of the refresh nonce mode.

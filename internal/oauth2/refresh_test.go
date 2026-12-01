@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -407,6 +408,63 @@ func TestRefreshReAuth(t *testing.T) {
 
 				return res.Result(), nil
 			}),
+		},
+		{
+			// The mock provider omits the nonce from refreshed ID tokens, as the
+			// OIDC spec recommends. Rejecting a reused refresh token checks that
+			// the refresh token is sent only once and not retried without a nonce.
+			name:                     "Refresh with rotating refresh tokens and a refreshed ID token without nonce",
+			clientCommonName:         "test",
+			nonInteractiveShouldWork: true,
+			conf: func() config.Config {
+				conf := config.Defaults
+				conf.OAuth2.OpenVPNUsername = "token.claims." + testsuite.SubjectClaim
+				conf.OpenVPN.AuthTokenUser = false
+				conf.OAuth2.Provider = generic.Name
+				conf.OAuth2.Nonce = true
+				conf.OAuth2.Refresh.Enabled = true
+				conf.OAuth2.Refresh.ValidateUser = true
+				conf.OAuth2.Refresh.UseSessionID = false
+
+				return conf
+			}(),
+			rt: func() http.RoundTripper {
+				var usedRefreshTokens sync.Map
+
+				return testsuite.NewRoundTripperFunc(http.DefaultTransport, func(rt http.RoundTripper, req *http.Request) (*http.Response, error) {
+					if req.URL.Path != "/oauth/token" {
+						return rt.RoundTrip(req)
+					}
+
+					requestBody, err := io.ReadAll(req.Body)
+					if err != nil {
+						return nil, err
+					}
+
+					req.Body = io.NopCloser(bytes.NewReader(requestBody))
+
+					form, err := url.ParseQuery(string(requestBody))
+					if err != nil {
+						return nil, err
+					}
+
+					if form.Get("grant_type") == "refresh_token" {
+						if _, reused := usedRefreshTokens.LoadOrStore(form.Get("refresh_token"), struct{}{}); reused {
+							res := httptest.NewRecorder()
+							res.Header().Set("Content-Type", "application/json")
+							res.WriteHeader(http.StatusBadRequest)
+
+							if _, err := res.WriteString(`{"error":"invalid_grant"}`); err != nil {
+								return nil, err
+							}
+
+							return res.Result(), nil
+						}
+					}
+
+					return rt.RoundTrip(req)
+				})
+			}(),
 		},
 		{
 			name:                     "refresh with CEL denying non-interactive auth",
