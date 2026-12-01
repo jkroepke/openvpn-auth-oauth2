@@ -251,6 +251,7 @@ ssf:
 					GroupsClaim:     "groups_direct",
 					Scopes:          []string{oauth2types.ScopeOpenID, oauth2types.ScopeProfile},
 					AuthStyle:       config.OAuth2AuthStyle(oauth2.AuthStyleInHeader),
+					RefreshNonce:    config.OAuth2RefreshNonceUnset,
 					OpenVPNUsername: "token.claims." + testsuite.SubjectClaim,
 					Refresh: config.OAuth2Refresh{
 						Enabled:      true,

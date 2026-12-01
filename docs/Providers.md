@@ -538,7 +538,6 @@ oauth2:
 OPENVPN_AUTH_OAUTH2_OAUTH2_ISSUER=https://auth.example.com/application/o/openvpn-oauth2/
 OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_ID=<client_id>
 OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_SECRET=<client_secret>
-OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_NONCE=empty
 ```
 </td></tr></tbody>
 <thead><tr><td>yaml configuration</td></tr></thead>
@@ -551,7 +550,6 @@ oauth2:
   client:
     id: "<client_id>"
     secret: "<client_secret>"
-  refresh-nonce: "empty"
 ```
 </td></tr></tbody>
 </table>
