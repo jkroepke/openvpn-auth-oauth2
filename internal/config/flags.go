@@ -343,7 +343,7 @@ func (c *Config) flagSetOAuth2(flagSet *flag.FlagSet) {
 		&c.OAuth2.RefreshNonce,
 		"oauth2.refresh-nonce",
 		c.OAuth2.RefreshNonce,
-		"Deprecated, has no effect. "+
+		"Deprecated, has no effect, and logs a warning when set. "+
 			"A refresh always expects the nonce of the initial login and accepts a refreshed ID token without a nonce.",
 	)
 	flagSet.TextVar(

@@ -290,9 +290,10 @@ func (s *OAuth2AuthStyle) UnmarshalText(text []byte) error {
 type OAuth2RefreshNonce int
 
 const (
-	OAuth2RefreshNonceAuto  OAuth2RefreshNonce = iota // Default. Kept for config compatibility.
+	OAuth2RefreshNonceAuto  OAuth2RefreshNonce = iota // Kept for config compatibility; no effect.
 	OAuth2RefreshNonceEmpty                           // Kept for config compatibility; no effect.
 	OAuth2RefreshNonceEqual                           // Kept for config compatibility; no effect.
+	OAuth2RefreshNonceUnset                           // Default: the option is not set.
 )
 
 // String returns the string representation of the refresh nonce mode.
@@ -318,6 +319,8 @@ func (s OAuth2RefreshNonce) MarshalText() ([]byte, error) {
 		return []byte("empty"), nil
 	case OAuth2RefreshNonceEqual:
 		return []byte("equal"), nil
+	case OAuth2RefreshNonceUnset:
+		return []byte{}, nil
 	default:
 		return nil, fmt.Errorf("unknown refresh-nonce %d", s)
 	}

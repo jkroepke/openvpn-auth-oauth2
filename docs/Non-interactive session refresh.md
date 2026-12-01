@@ -142,7 +142,7 @@ With this configuration:
 
 Per the [OIDC spec](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse), an ID token from a refresh SHOULD NOT contain a nonce, but some providers repeat the nonce of the initial login. openvpn-auth-oauth2 accepts both: a refreshed ID token without a nonce is accepted, and a nonce that is present must match the one of the initial login. Each refresh token is sent only once, so providers that rotate refresh tokens work without extra configuration.
 
-The `oauth2.refresh-nonce` option is deprecated and has no effect. If it is set to anything other than `auto`, openvpn-auth-oauth2 logs a warning at startup. Remove it from your configuration.
+The `oauth2.refresh-nonce` option is deprecated and has no effect. If it is set, whatever its value, openvpn-auth-oauth2 logs a warning at startup. Remove it from your configuration.
 
 ## openvpn-auth-oauth2 config
 

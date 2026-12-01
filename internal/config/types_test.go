@@ -172,6 +172,10 @@ func TestOAuth2RefreshNonceMarshalText(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte("equal"), refreshNonce)
 
+	refreshNonce, err = config.OAuth2RefreshNonceUnset.MarshalText()
+	require.NoError(t, err)
+	assert.Empty(t, refreshNonce)
+
 	_, err = config.OAuth2RefreshNonce(-1).MarshalText()
 
 	require.Error(t, err)
