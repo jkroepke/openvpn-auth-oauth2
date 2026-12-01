@@ -320,7 +320,7 @@ func (s OAuth2RefreshNonce) MarshalText() ([]byte, error) {
 	case OAuth2RefreshNonceEqual:
 		return []byte("equal"), nil
 	case OAuth2RefreshNonceUnset:
-		return []byte{}, nil
+		return make([]byte, 0), nil
 	default:
 		return nil, fmt.Errorf("unknown refresh-nonce %d", s)
 	}
