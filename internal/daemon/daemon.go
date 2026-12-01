@@ -123,7 +123,7 @@ func setupOpenVPNClient(
 
 	if conf.OAuth2.RefreshNonce != config.OAuth2RefreshNonceAuto {
 		logger.LogAttrs(ctx, slog.LevelWarn, "oauth2.refresh-nonce is deprecated and has no effect; remove it from the configuration",
-			slog.String("refresh-nonce", conf.OAuth2.RefreshNonce.String()),
+			slog.String("refresh_nonce", conf.OAuth2.RefreshNonce.String()),
 		)
 	}
 
