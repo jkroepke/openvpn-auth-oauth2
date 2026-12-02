@@ -33,12 +33,11 @@ An older release: `apt list -a openvpn-auth-oauth2` shows all versions, and
 `sudo apt install --allow-downgrades openvpn-auth-oauth2=<version>` installs
 one.
 
-> [!IMPORTANT]
-> Until v2.3.4, the APT repository was published with each release, under
+> [!NOTE]
+> Each release still carries an APT index of its own, under
 > `https://github.com/jkroepke/openvpn-auth-oauth2/releases/latest/download`.
-> Later releases no longer have it. If
-> `/etc/apt/sources.list.d/openvpn-auth-oauth2.sources` still has that URI,
-> download the file again with the commands above.
+> A `.sources` file with that URI keeps working, but it only offers the latest
+> release. The repository above carries every release.
 
 ### RHEL, Rocky Linux, AlmaLinux and Fedora
 
