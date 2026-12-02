@@ -1,8 +1,22 @@
 # Agent instructions
 
-Follow [`CONTRIBUTING.md`](CONTRIBUTING.md) for all changes. See
-[`DEVELOPER.md`](DEVELOPER.md) for the architecture and `docs/` for user-facing
-configuration and behavior.
+Humans and agents follow the same rules. Read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) before making any change and follow it, in
+particular:
+
+- [Required Checks](CONTRIBUTING.md#required-checks)
+- [Submit a Pull Request](CONTRIBUTING.md#submit-a-pull-request)
+- [AI Guidance](CONTRIBUTING.md#ai-guidance)
+
+See [`DEVELOPER.md`](DEVELOPER.md) for the architecture and `docs/` for
+user-facing configuration and behavior.
+
+## Agent-specific notes
+
+- Do not add yourself as a co-author or add any assisted-by, co-developed-by or
+  similar trailer to commits.
+- Leave the commit message and replies to review comments to the human author,
+  and remind them to disclose AI use in the pull request description.
 
 ## Pull request labels
 
