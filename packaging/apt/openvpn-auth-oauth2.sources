@@ -1,5 +1,5 @@
 Types: deb
-URIs: https://github.com/jkroepke/openvpn-auth-oauth2/releases/latest/download
+URIs: mirror+https://jkroepke.github.io/openvpn-auth-oauth2/packages/apt/openvpn-auth-oauth2/mirrors.txt
 Suites: ./
 Signed-By:
     -----BEGIN PGP PUBLIC KEY BLOCK-----

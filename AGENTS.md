@@ -160,3 +160,16 @@ For `client-pending-auth` URL validation:
 
 The source evidence is pinned to OpenVPN commit
 [`a6537f7549f70f16bb2efd5c0683e0e94a236f0c`](https://github.com/OpenVPN/openvpn/commit/a6537f7549f70f16bb2efd5c0683e0e94a236f0c).
+
+## Package repositories
+
+`.github/workflows/package-repos.yaml` publishes an APT and an RPM repository of
+every stable release with
+[jkroepke/release-pkg-index](https://github.com/jkroepke/release-pkg-index). It
+writes only the indices to `packages/` on the `gh-pages` branch; the packages
+stay in the releases. Never move `packages/apt/` or `packages/rpm/`: users'
+`.sources` and `.repo` files point at them. `packaging/apt/openvpn-auth-oauth2.sources`
+is a copy of the published `.sources` file for older install instructions that
+download it from `main`. The repositories start at v1.6.0 (older amd64 `.deb`
+files contain the arm64 binary) and leave out the amd64v2 packages of v1.28.x;
+the action leaves out the unsigned RPMs before v1.16.0.

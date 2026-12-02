@@ -1,0 +1,94 @@
+name: Package repositories
+
+# Publishes an APT and an RPM repository of every stable release on GitHub Pages with
+# jkroepke/release-pkg-index. Only the indices go to the gh-pages branch, under
+# packages/; the packages stay in the releases.
+#
+# CI starts this workflow with workflow_dispatch after it published a release: a release
+# published with GITHUB_TOKEN starts no workflows. The schedule catches a missed run; a
+# run without new releases ends early. Pull requests build and test with a throwaway
+# key and publish nothing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Rebuild every index, also without new releases
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 4 * * *"
+  pull_request:
+    paths:
+      - .github/workflows/package-repos.yaml
+      - packaging/gpg.asc
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/package-repos.yaml
+      - packaging/gpg.asc
+
+permissions: {}
+
+# Publishing runs share one group, so two of them never commit to gh-pages at once.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: 'false'
+
+      - uses: jkroepke/release-pkg-index@ba7a66cc42c3e5ccc8801e1c185d51c2c0aad1bf # v1.0.1
+        with:
+          repositories: jkroepke/openvpn-auth-oauth2
+          formats: apt rpm
+          site-path: packages
+          # The amd64 .deb of v1.3.0 to v1.5.0 contains the arm64 binary.
+          min-version: v1.6.0
+          # v1.28.x also has amd64v2 packages with the same name, version and arch.
+          exclude-assets: _amd64v[0-9]+\.
+          public-key-file: packaging/gpg.asc
+          smoke-test-rpm-images: >-
+            registry.fedoraproject.org/fedora:43
+            docker.io/rockylinux/rockylinux:9
+
+  publish:
+    name: Publish
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-26.04
+    environment: Publish
+    permissions:
+      contents: write # gh-pages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: 'false'
+
+      - uses: jkroepke/release-pkg-index@ba7a66cc42c3e5ccc8801e1c185d51c2c0aad1bf # v1.0.1
+        with:
+          repositories: jkroepke/openvpn-auth-oauth2
+          formats: apt rpm
+          site-path: packages
+          # The amd64 .deb of v1.3.0 to v1.5.0 contains the arm64 binary.
+          min-version: v1.6.0
+          # v1.28.x also has amd64v2 packages with the same name, version and arch.
+          exclude-assets: _amd64v[0-9]+\.
+          public-key-file: packaging/gpg.asc
+          smoke-test-rpm-images: >-
+            registry.fedoraproject.org/fedora:43
+            docker.io/rockylinux/rockylinux:9
+          publish: true
+          force: ${{ inputs.force || false }}
+          gpg-private-key: ${{ secrets.GPG_KEY }}
+          gpg-passphrase: ${{ secrets.NFPM_PASSPHRASE }}
+          gpg-fingerprint: 1F34F95B4F30BC5B06E0D7CC3F619F17002790D8
