@@ -476,8 +476,7 @@ func (s *Suite) applyOIDCServerConfig(clientListener net.Listener, resourceServe
 	}
 
 	s.conf.OAuth2.Issuer = resourceServerURL
-	s.conf.OAuth2.Nonce = true                                  // enable nonce for mock testing
-	s.conf.OAuth2.RefreshNonce = config.OAuth2RefreshNonceEmpty // use empty nonce for refresh to avoid mock issues
+	s.conf.OAuth2.Nonce = true // enable nonce for mock testing
 
 	if s.conf.OAuth2.Client.ID == "" {
 		s.conf.OAuth2.Client.ID = clientCredentials.ID

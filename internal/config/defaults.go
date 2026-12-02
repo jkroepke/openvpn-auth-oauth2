@@ -88,7 +88,7 @@ var Defaults = Config{
 		},
 		Issuer:          types.URL{URL: &url.URL{Scheme: "", Host: ""}},
 		Nonce:           true,
-		RefreshNonce:    OAuth2RefreshNonceAuto,
+		RefreshNonce:    OAuth2RefreshNonceUnset,
 		PKCE:            true,
 		UserInfo:        false,
 		GroupsClaim:     "groups",

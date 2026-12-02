@@ -121,6 +121,10 @@ func setupOpenVPNClient(
 		return nil, nil, nil, fmt.Errorf("error creating oauth2 provider: %w", err)
 	}
 
+	for _, warning := range conf.Deprecations() {
+		logger.LogAttrs(ctx, slog.LevelWarn, warning)
+	}
+
 	openvpnClient := openvpn.New(logger, conf, appMetrics)
 
 	stateCrypto, err := crypto.NewWithMaxAge(conf.HTTP.Secret.String(), conf.OpenVPN.AuthPendingTimeout)

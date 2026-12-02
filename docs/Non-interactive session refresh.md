@@ -140,13 +140,9 @@ With this configuration:
 
 ## OIDC Provider Issues with Refresh Tokens
 
-Some OIDC providers may generate new refresh tokens or behave unexpectedly during non-interactive refresh requests. If you experience issues where refresh tokens are invalidated or users need to re-authenticate frequently, you can adjust the nonce behavior using the `oauth2.refresh-nonce` parameter:
+Per the [OIDC spec](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse), an ID token from a refresh SHOULD NOT contain a nonce, but some providers repeat the nonce of the initial login. openvpn-auth-oauth2 accepts both: a refreshed ID token without a nonce is accepted, and a nonce that is present must match the one of the initial login. Each refresh token is sent only once, so providers that rotate refresh tokens work without extra configuration.
 
-- `auto` (default): Try with nonce, retry without nonce on error
-- `empty`: Always use empty nonce for refresh requests
-- `equal`: Use the same nonce as initial authentication
-
-For providers like Authentik that return empty nonces on refresh (per OIDC spec), use `refresh-nonce: empty` to avoid retry logic that could invalidate refresh tokens.
+The `oauth2.refresh-nonce` option is deprecated and has no effect. If it is set, whatever its value, openvpn-auth-oauth2 logs a warning at startup. Remove it from your configuration.
 
 ## openvpn-auth-oauth2 config
 
