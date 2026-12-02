@@ -1,0 +1,8 @@
+[jkroepke-openvpn-auth-oauth2]
+name=openvpn-auth-oauth2 from jkroepke
+mirrorlist=https://jkroepke.github.io/openvpn-auth-oauth2/packages/rpm/openvpn-auth-oauth2/mirrorlist
+enabled=1
+gpgcheck=1
+repo_gpgcheck=1
+skip_if_unavailable=1
+gpgkey=https://jkroepke.github.io/openvpn-auth-oauth2/packages/gpg.asc

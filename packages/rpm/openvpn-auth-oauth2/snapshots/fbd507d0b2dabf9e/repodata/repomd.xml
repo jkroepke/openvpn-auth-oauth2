@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<repomd xmlns="http://linux.duke.edu/metadata/repo" xmlns:rpm="http://linux.duke.edu/metadata/rpm">
+  <revision>1796174660</revision>
+  <data type="primary">
+    <checksum type="sha256">ac3f8a21dedee75e396d83bc8529eb9a87df6798d54cc4e00f2b9441a6d51a54</checksum>
+    <open-checksum type="sha256">11f9f8e02bea6fde3722ef71b516da810d22d95a9b26719fad900ee5d7e21769</open-checksum>
+    <location href="repodata/ac3f8a21dedee75e396d83bc8529eb9a87df6798d54cc4e00f2b9441a6d51a54-primary.xml.zst"/>
+    <timestamp>1796174660</timestamp>
+    <size>8758</size>
+    <open-size>205629</open-size>
+  </data>
+  <data type="filelists">
+    <checksum type="sha256">69c95ddc0408ddc4609ac5b1551211cdeb0dc9eb1b0d6d3c6214a7fb4f3ae527</checksum>
+    <open-checksum type="sha256">df5dcaf8e1b4f72a4d33ebc6f19b4dd18857b4bafdd30d1615074db0697081f2</open-checksum>
+    <location href="repodata/69c95ddc0408ddc4609ac5b1551211cdeb0dc9eb1b0d6d3c6214a7fb4f3ae527-filelists.xml.zst"/>
+    <timestamp>1796174660</timestamp>
+    <size>6539</size>
+    <open-size>949873</open-size>
+  </data>
+  <data type="other">
+    <checksum type="sha256">a1c5f6737b62319f097a2fec1b57c6b7df1b6d6b05cf119540cf8fb01d66cba1</checksum>
+    <open-checksum type="sha256">8f58b18d5c71555b65d8206cce3404714d6243be44dcac8f499857ccbc248416</open-checksum>
+    <location href="repodata/a1c5f6737b62319f097a2fec1b57c6b7df1b6d6b05cf119540cf8fb01d66cba1-other.xml.zst"/>
+    <timestamp>1796174660</timestamp>
+    <size>4377</size>
+    <open-size>20026</open-size>
+  </data>
+  <data type="updateinfo">
+    <checksum type="sha256">15785a63d2ef1d07302d019d57565000357f16c1421237558eba5342e218f36d</checksum>
+    <open-checksum type="sha256">ded9c95e1b88197c906603b5d9693c579cb0afeade3bc7f8ec6cae06b962477d</open-checksum>
+    <location href="repodata/15785a63d2ef1d07302d019d57565000357f16c1421237558eba5342e218f36d-updateinfo.xml.zst"/>
+    <timestamp>1796174660</timestamp>
+    <size>51</size>
+    <open-size>42</open-size>
+  </data>
+</repomd>

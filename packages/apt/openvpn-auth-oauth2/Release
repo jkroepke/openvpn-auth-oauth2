@@ -1,0 +1,18 @@
+Acquire-By-Hash: yes
+Architectures: amd64 arm64
+Date: Wed, 02 Dec 2026 01:23:03 +0000
+Description: openvpn-auth-oauth2 from jkroepke/openvpn-auth-oauth2
+Label: openvpn-auth-oauth2
+Origin: jkroepke
+MD5Sum:
+ 5dd39884d7d4471be07de7abe5bddce8           123500 Packages
+ 1574b7fb4102a37fb53a8d1bf6717edc            23520 Packages.xz
+SHA1:
+ 11f783a9964783b6ec2c8177c01af7b916d38208           123500 Packages
+ f2d53933e3d649896066606700f46ffb5942ca57            23520 Packages.xz
+SHA256:
+ 58791634862b2ead46367f603721ca775557f3ece76108ca63a0e93383c8f877           123500 Packages
+ c60b79b296adafc17df417e7cd1cd7e6d88b351bd2e2ccc64a8b56eeff9e45e8            23520 Packages.xz
+SHA512:
+ 0a6d6d0515be1e538ef4f13e0ce543c670077e703a4f171ca561f27c4c4b9ea84925e57ec666f75adfa26e2b42c098a4eeac8e1599396e0af6352c3db02b2426           123500 Packages
+ 53c212e6f5a328fb83c72d00339103c5595b779811b211b03c9a999fcc20297bf4509db9e5269ff13a390a5f45f9d8e71419f3a7f9eb32c6c5126191d11b372f            23520 Packages.xz

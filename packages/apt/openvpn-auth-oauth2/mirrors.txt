@@ -1,0 +1,2 @@
+https://jkroepke.github.io/openvpn-auth-oauth2/packages/apt/openvpn-auth-oauth2/	type:index
+https://github.com/jkroepke/	type:deb

@@ -1,0 +1,39 @@
+Package: openvpn-auth-oauth2
+Architecture: amd64
+Architecture-Variant: amd64v1
+Version: 1.27.1
+Priority: optional
+Section: net
+Maintainer: Jan-Otto Kröpke <github@jkroepke.de>
+Installed-Size: 21069
+Provides: openvpn-auth-oauth2
+Recommends: openvpn
+Filename: openvpn-auth-oauth2/releases/download/v1.27.1/openvpn-auth-oauth2_1.27.1_linux_amd64.deb
+Size: 8060204
+MD5sum: e2bcd3b18e734796bd046900e1510ec2
+SHA1: 3dbb572a2b49191a43fc23bcac49151f8d3abd45
+SHA256: 7ad8999522d71622c5e186081d059bd59758eade62f8875e08a8bc77b1e02495
+SHA512: df64d4e997e53990c827405625f2d453dee4adc2d1101760da8236d412d32b0cdc09c7b0affd15bb31d5c579cc3426f24032a9d04b4d2b5cd9175a2f18856dcf
+Homepage: https://github.com/jkroepke/openvpn-auth-oauth2
+Description: openvpn-auth-oauth2 is a management client for OpenVPN that handles the authentication of connecting users against OIDC providers like Azure AD or Keycloak.
+License: MIT License
+
+Package: openvpn-auth-oauth2
+Architecture: arm64
+Version: 1.27.1
+Priority: optional
+Section: net
+Maintainer: Jan-Otto Kröpke <github@jkroepke.de>
+Installed-Size: 17010
+Provides: openvpn-auth-oauth2
+Recommends: openvpn
+Filename: openvpn-auth-oauth2/releases/download/v1.27.1/openvpn-auth-oauth2_1.27.1_linux_arm64.deb
+Size: 6180764
+MD5sum: 9c4b02c83861a8b64b93aa100f60b824
+SHA1: 3c45696eec4ef3e772d49dcae7268900a137a23b
+SHA256: 855a009080bf15e2bc99c3924e15667e545840f31f993903a2726d54b72af442
+SHA512: 83caf50e45e51706b5ea3f0aac8e7deadb3f5a0c3cf0061cfebd47ea939d2b02e017728d546654022c6f14189f4e56a37bf58b374b8c77b5188a306aa6a3e662
+Homepage: https://github.com/jkroepke/openvpn-auth-oauth2
+Description: openvpn-auth-oauth2 is a management client for OpenVPN that handles the authentication of connecting users against OIDC providers like Azure AD or Keycloak.
+License: MIT License
+
