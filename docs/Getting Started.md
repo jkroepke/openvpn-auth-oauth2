@@ -47,7 +47,7 @@ On a Debian-based system, install the current release from the project's APT
 repository:
 
 ```bash
-curl -fsSL https://jkroepke.github.io/openvpn-auth-oauth2/apt/openvpn-auth-oauth2.sources \
+curl -fsSL https://jkroepke.github.io/openvpn-auth-oauth2/packages/apt/openvpn-auth-oauth2.sources \
   | sudo tee /etc/apt/sources.list.d/openvpn-auth-oauth2.sources
 sudo apt update
 sudo apt install openvpn-auth-oauth2

@@ -163,16 +163,13 @@ The source evidence is pinned to OpenVPN commit
 
 ## Package repositories
 
-`.github/workflows/package-repos.yaml` runs `packaging/repo/build.sh`, which
-indices the `.deb` and `.rpm` assets of every stable release into `apt/` and
-`rpm/` on the `gh-pages` branch; no package is ever copied. dnf reads `rpm/`
-from GitHub Pages and downloads each package from its `xml:base`. apt reads
-`apt/` through `https://github.com/jkroepke/` with the suite
-`openvpn-auth-oauth2/raw/gh-pages/apt/`, because a `Filename` is relative to
-the repository URI and GitHub Pages can't redirect to the release assets. Keep
-everything else on `gh-pages` free for other Pages content, and never move
-`apt/` or `rpm/`: users' `.sources` and `.repo` files point at them. The
-repositories start at v1.6.0 (older amd64 `.deb` files contain the arm64
-binary), skip the amd64v2 packages of v1.28.x and the unsigned RPMs before
-v1.16.0. `packaging/repo/smoke-test.sh` installs the newest and the oldest
-release on Debian, Fedora and Rocky Linux.
+`.github/workflows/package-repos.yaml` publishes an APT and an RPM repository of
+every stable release with
+[jkroepke/release-pkg-index](https://github.com/jkroepke/release-pkg-index). It
+writes only the indices to `packages/` on the `gh-pages` branch; the packages
+stay in the releases. Never move `packages/apt/` or `packages/rpm/`: users'
+`.sources` and `.repo` files point at them. `packaging/apt/openvpn-auth-oauth2.sources`
+is a copy of the published `.sources` file for older install instructions that
+download it from `main`. The repositories start at v1.6.0 (older amd64 `.deb`
+files contain the arm64 binary) and leave out the amd64v2 packages of v1.28.x;
+the action leaves out the unsigned RPMs before v1.16.0.

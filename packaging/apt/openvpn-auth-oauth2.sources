@@ -1,6 +1,6 @@
 Types: deb
-URIs: https://github.com/jkroepke/
-Suites: openvpn-auth-oauth2/raw/gh-pages/apt/
+URIs: mirror+https://jkroepke.github.io/openvpn-auth-oauth2/packages/apt/openvpn-auth-oauth2/mirrors.txt
+Suites: ./
 Signed-By:
     -----BEGIN PGP PUBLIC KEY BLOCK-----
     .

@@ -17,8 +17,10 @@ downgrade a version. The packages themselves are the assets of the
 
 ### Debian and Ubuntu
 
+Debian 12, Ubuntu 22.04 and later:
+
 ```bash
-curl -fsSL https://jkroepke.github.io/openvpn-auth-oauth2/apt/openvpn-auth-oauth2.sources \
+curl -fsSL https://jkroepke.github.io/openvpn-auth-oauth2/packages/apt/openvpn-auth-oauth2.sources \
   | sudo tee /etc/apt/sources.list.d/openvpn-auth-oauth2.sources
 sudo apt update
 sudo apt install openvpn-auth-oauth2
@@ -42,7 +44,7 @@ one.
 
 ```bash
 sudo curl -fsSL -o /etc/yum.repos.d/openvpn-auth-oauth2.repo \
-  https://jkroepke.github.io/openvpn-auth-oauth2/rpm/openvpn-auth-oauth2.repo
+  https://jkroepke.github.io/openvpn-auth-oauth2/packages/rpm/openvpn-auth-oauth2.repo
 sudo dnf install openvpn-auth-oauth2
 ```
 
@@ -50,9 +52,16 @@ An older release: `dnf list --showduplicates openvpn-auth-oauth2` shows all
 versions, and `sudo dnf install openvpn-auth-oauth2-<version>` installs one.
 RPM packages before v1.16.0 are not signed and not in the repository.
 
+### openSUSE
+
+```bash
+sudo zypper addrepo https://jkroepke.github.io/openvpn-auth-oauth2/packages/rpm/openvpn-auth-oauth2.repo
+sudo zypper install openvpn-auth-oauth2
+```
+
 ### Signing key
 
-One key signs the packages and both repositories: [`packaging/gpg.asc`](https://github.com/jkroepke/openvpn-auth-oauth2/blob/main/packaging/gpg.asc),
+One key signs the packages and the repositories: [`packaging/gpg.asc`](https://github.com/jkroepke/openvpn-auth-oauth2/blob/main/packaging/gpg.asc),
 fingerprint `1F34 F95B 4F30 BC5B 06E0 D7CC 3F61 9F17 0027 90D8`.
 
 ### Without a repository
