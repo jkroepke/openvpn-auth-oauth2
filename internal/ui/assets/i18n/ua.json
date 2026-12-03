@@ -5,5 +5,7 @@
   "Please contact your administrator.": "Будь ласка, зв'яжіться зі своїм адміністратором.",
   "You can close this window now.": "Це вікно може бути закрито.",
   "Select Profile": "Оберіть профіль",
-  "Please select your client configuration profile.": "Будь ласка, оберіть профіль конфігурації клієнта."
+  "Please select your client configuration profile.": "Будь ласка, оберіть профіль конфігурації клієнта.",
+  "Sign-in failed": "Не вдалося увійти",
+  "The identity provider could not be reached. Please try again later.": "Не вдалося зв'язатися з постачальником ідентифікації. Спробуйте пізніше."
 }

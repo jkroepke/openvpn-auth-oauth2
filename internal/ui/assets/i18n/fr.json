@@ -5,5 +5,7 @@
   "Please contact your administrator.": "Veuillez contacter votre administrateur.",
   "You can close this window now.": "Vous pouvez fermer cette fenêtre maintenant.",
   "Select Profile": "Sélectionner un profil",
-  "Please select your client configuration profile.": "Veuillez sélectionner votre profil de configuration client."
+  "Please select your client configuration profile.": "Veuillez sélectionner votre profil de configuration client.",
+  "Sign-in failed": "Échec de la connexion",
+  "The identity provider could not be reached. Please try again later.": "Le fournisseur d'identité est injoignable. Veuillez réessayer plus tard."
 }

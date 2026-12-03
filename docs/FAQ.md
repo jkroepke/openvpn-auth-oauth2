@@ -30,8 +30,13 @@ The Error ID is a unique correlation value for that individual failure, not a
 reusable error code or a description of the problem. Use the matching log entry
 to determine the cause and the appropriate troubleshooting steps.
 
-See [issue #1121](https://github.com/jkroepke/openvpn-auth-oauth2/issues/1121)
-for an example where the generic page represented an infrastructure failure.
+If openvpn-auth-oauth2 can't reach the identity provider during the
+authorization-code exchange or the userinfo request, for example because of a
+DNS failure or a timeout, the browser shows `Sign-in failed` instead, with the
+message that the identity provider could not be reached. OpenVPN receives
+`identity provider unreachable` as the deny reason, and the log entry has
+level `ERROR`. See
+[issue #1121](https://github.com/jkroepke/openvpn-auth-oauth2/issues/1121).
 
 ## Q: openvpn-auth-oauth2 authenticates the user on every connection
 

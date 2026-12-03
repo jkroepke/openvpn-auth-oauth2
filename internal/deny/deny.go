@@ -44,6 +44,9 @@ const (
 	ClientConfigUnavailable
 	// AcceptFailed means the client could not be accepted on the management interface.
 	AcceptFailed
+	// ProviderUnavailable means a request to the identity provider failed in
+	// transport, for example on a DNS failure or a timeout.
+	ProviderUnavailable
 )
 
 type reasonInfo struct {
@@ -68,6 +71,7 @@ var reasons = [...]reasonInfo{
 	ProfileSelectorUnavailable: {"unable to create profile selector", true},
 	ClientConfigUnavailable:    {"client configuration not found", true},
 	AcceptFailed:               {"authentication acceptance failed", true},
+	ProviderUnavailable:        {"identity provider unreachable", true},
 }
 
 // String returns the reason text sent with the OpenVPN client-deny command.

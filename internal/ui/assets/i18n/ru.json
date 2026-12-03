@@ -5,5 +5,7 @@
   "Please contact your administrator.": "Обратитесь к администратору.",
   "You can close this window now.": "Теперь это окно можно закрыть.",
   "Select Profile": "Выберите профиль",
-  "Please select your client configuration profile.": "Выберите профиль конфигурации клиента."
+  "Please select your client configuration profile.": "Выберите профиль конфигурации клиента.",
+  "Sign-in failed": "Ошибка входа",
+  "The identity provider could not be reached. Please try again later.": "Не удалось связаться с поставщиком удостоверений. Повторите попытку позже."
 }

@@ -110,6 +110,7 @@ func (c *Client) OAuth2Callback() http.Handler {
 		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 		defer cancel()
 
+		ctx = withProviderErrors(ctx)
 		r = r.WithContext(ctx)
 
 		encryptedOAuth2State := r.URL.Query().Get("state")
@@ -749,19 +750,26 @@ func (c *Client) createProfileSelectorToken(
 }
 
 // httpErrorHandler maps OAuth2 relying party errors to OpenVPN denial and an HTTP error page.
-func (c *Client) httpErrorHandler(ctx context.Context, w http.ResponseWriter, httpStatus int, errorType, errorDesc, encryptedSession string) {
+func (c *Client) httpErrorHandler(
+	ctx context.Context, w http.ResponseWriter, httpStatus int, reason deny.Reason, errorType, errorDesc, encryptedSession string,
+) {
 	logger := c.logger
 
 	session, err := state.Decrypt(c.stateCrypto, encryptedSession)
 	if err == nil {
 		logger = c.createSessionLogger(session)
 
-		c.openvpn.DenyClient(ctx, logger, session.Client, deny.ClientRejected)
+		c.openvpn.DenyClient(ctx, logger, session.Client, reason)
 	} else {
 		logger.LogAttrs(ctx, slog.LevelDebug, "httpErrorHandler: "+err.Error())
 	}
 
-	c.writeHTTPError(ctx, w, logger, httpStatus, errorType, errorDesc)
+	page := accessDeniedPage
+	if reason == deny.ProviderUnavailable {
+		page = providerUnavailablePage
+	}
+
+	c.writeHTTPErrorPage(ctx, w, logger, httpStatus, reason.LogLevel(), page, errorType+": "+errorDesc)
 }
 
 // denyClient denies the OpenVPN client and writes the access-denied page.
@@ -783,6 +791,33 @@ func (c *Client) writeHTTPError(ctx context.Context, w http.ResponseWriter, logg
 func (c *Client) writeHTTPErrorWithLevel(
 	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, httpCode int, level slog.Level, errorType, errorDesc string,
 ) {
+	c.writeHTTPErrorPage(ctx, w, logger, httpCode, level, accessDeniedPage, errorType+": "+errorDesc)
+}
+
+// errorPage is the title and message of the browser error page. The texts
+// are translated in internal/ui/assets/i18n.
+type errorPage struct {
+	title   string
+	message string
+}
+
+//nolint:gochecknoglobals
+var (
+	accessDeniedPage = errorPage{
+		title:   "Access denied",
+		message: "Please contact your administrator.",
+	}
+	providerUnavailablePage = errorPage{
+		title:   "Sign-in failed",
+		message: "The identity provider could not be reached. Please try again later.",
+	}
+)
+
+// writeHTTPErrorPage writes the error page and logs logMessage with a
+// generated error ID at level.
+func (c *Client) writeHTTPErrorPage(
+	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, httpCode int, level slog.Level, page errorPage, logMessage string,
+) {
 	if httpCode == http.StatusUnauthorized {
 		httpCode = http.StatusForbidden
 	}
@@ -797,12 +832,12 @@ func (c *Client) writeHTTPErrorWithLevel(
 	hex.Encode(errorIDBuffer[:], errorIDHash[:])
 	errorID := string(errorIDBuffer[:])
 
-	logger.LogAttrs(ctx, level, errorType+": "+errorDesc, slog.String("error_id", errorID))
+	logger.LogAttrs(ctx, level, logMessage, slog.String("error_id", errorID))
 	w.WriteHeader(httpCode)
 
 	err := c.conf.HTTP.Template.Execute(w, map[string]string{
-		title:     "Access denied",
-		message:   "Please contact your administrator.",
+		title:     page.title,
+		message:   page.message,
 		"errorID": errorID,
 	})
 	if err != nil {
