@@ -141,7 +141,9 @@ transmitter rejects it.
 
 - Events are accepted only from the configured issuer and only if they're
   signed with an asymmetric key from the transmitter's `jwks_uri`. Keys are
-  fetched again when an unknown key ID appears.
+  fetched again when an unknown key ID appears, and at least every 15
+  minutes, so a key the transmitter removes stops being accepted within 15
+  minutes.
 - Events must be addressed to the audience of the stream.
 - Every event ID (`jti`) is processed only once within `ssf.max-age`. The
   replay protection is held in memory and starts empty after a restart or a

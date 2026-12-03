@@ -406,6 +406,29 @@ func TestRotateKey(t *testing.T) {
 	}
 }
 
+func TestRetireKeys(t *testing.T) {
+	t.Parallel()
+
+	transmitter := ssftest.New(t)
+	set := transmitter.NewSessionRevoked(ssftest.IssSub("iss", "sub"))
+
+	oldToken := transmitter.Sign(t, set)
+	transmitter.RotateKey(t)
+	transmitter.RetireKeys()
+	newToken := transmitter.Sign(t, set)
+
+	_, _, err := verify(t, transmitter, oldToken)
+	require.Error(t, err)
+
+	_, _, err = verify(t, transmitter, newToken)
+	require.NoError(t, err)
+
+	var keySet jose.JSONWebKeySet
+
+	getJSON(t, transmitter, transmitter.JWKSURI(), "", &keySet)
+	require.Len(t, keySet.Keys, 1)
+}
+
 func TestPoll(t *testing.T) {
 	t.Parallel()
 

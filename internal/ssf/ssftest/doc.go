@@ -16,6 +16,6 @@
 // Tests build Security Event Tokens with NewSET or NewSessionRevoked, sign
 // them with Sign and queue them with Emit, or queue a hand-crafted token with
 // EmitToken. Pending, Acked, SetErrs and PollRequests expose what the
-// receiver did, and FailNextPoll and RotateKey exercise error handling and
-// key rollover.
+// receiver did, and FailNextPoll, RotateKey and RetireKeys exercise error
+// handling and key rollover.
 package ssftest

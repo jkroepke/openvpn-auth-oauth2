@@ -24,6 +24,7 @@ import (
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/utils"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/version"
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
+	"github.com/zitadel/oidc/v3/pkg/oidc"
 	xoauth2 "golang.org/x/oauth2"
 )
 
@@ -205,6 +206,18 @@ func ssfReceiverService(
 	}, nil
 }
 
+// ssfKeySetCacheTTL is how long the SSF signing keys are cached. A key the
+// transmitter removed from its JWK Set, for example after a compromise, stops
+// verifying SETs at most this long after the removal.
+const ssfKeySetCacheTTL = 15 * time.Minute
+
+// newSSFKeySet returns the key set that verifies SET signatures. The keys are
+// fetched again after ttl, not only when a SET names an unknown kid, so that
+// retired keys stop being accepted.
+func newSSFKeySet(httpClient *http.Client, jwksURI string, ttl time.Duration) oidc.KeySet {
+	return rp.NewRemoteKeySet(httpClient, jwksURI, rp.CacheTTL(ttl))
+}
+
 // setupSSFReceiver discovers the SSF transmitter and its stream and returns
 // a receiver that hands session-revoked events to handler. Discovery errors
 // stop the startup, so a misconfigured receiver is noticed at once.
@@ -235,7 +248,7 @@ func setupSSFReceiver(
 	}
 
 	verifier := ssf.NewVerifier(ssf.VerifierConfig{
-		KeySet:                 rp.NewRemoteKeySet(httpClient, discovery.Metadata.JWKSURI),
+		KeySet:                 newSSFKeySet(httpClient, discovery.Metadata.JWKSURI, ssfKeySetCacheTTL),
 		Issuer:                 discovery.Metadata.Issuer,
 		Audience:               stream.Audience,
 		CriticalSubjectMembers: discovery.Metadata.CriticalSubjectMembers,
