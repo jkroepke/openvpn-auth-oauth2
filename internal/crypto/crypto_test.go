@@ -414,7 +414,7 @@ func TestMAC(t *testing.T) {
 	require.Equal(t, sum, newCipher(t, "test-key").MAC("label", []byte("data")))
 	require.NotEqual(t, sum, cipher.MAC("other", []byte("data")))
 	require.NotEqual(t, sum, cipher.MAC("label", []byte("other")))
-	require.NotEqual(t, sum, cipher.MAC("labeld", []byte("ata")))
+	require.NotEqual(t, sum, cipher.MAC("lab", []byte("eldata")))
 	require.NotEqual(t, sum, newCipher(t, "other-key").MAC("label", []byte("data")))
 }
 
