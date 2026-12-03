@@ -116,7 +116,7 @@ SET only after the handler succeeded, reports failed verification in
 transmitter redelivers it. The receiver is wired in `daemon.setupSSFReceiver`;
 discovery errors stop the startup on purpose. Verification errors are `*ssf.Error` values carrying the RFC 8935
 code for `setErrs`. Signature checks go through zitadel/oidc
-(`oidc.CheckSignature` with `rp.NewRemoteKeySet` and `rp.CacheTTL`, built in
+(`oidc.CheckSignature` with `rp.NewRemoteKeySet` and `rp.CacheTTL`, created in
 `daemon.newSSFKeySet`, so retired keys stop verifying); the `typ`, `iss`, `aud`,
 `iat`, `jti`, `sub`/`exp` and subject checks are ours. Do not use
 `oidc.Audience` to decode `aud`: it panics on a non-string array element.
