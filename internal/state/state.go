@@ -2,6 +2,7 @@ package state
 
 import (
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,10 +12,11 @@ import (
 )
 
 const (
-	// binaryStateVersion is written by Encrypt. Version 3 stores string fields
-	// in compact binary forms, see appendCompactString. Older versions are
-	// rejected: states expire within minutes, so in-flight logins only need a retry.
-	binaryStateVersion = 3
+	// binaryStateVersion is the version of the payload written by Encrypt.
+	// It is not transmitted: it is part of stateAdditionalData, so a state of
+	// another version fails authentication. Older versions are not decoded:
+	// states expire within minutes, so in-flight logins only need a retry.
+	binaryStateVersion = 4
 
 	// stateEncodingScratchSize covers typical states while retaining a heap fallback for larger values.
 	stateEncodingScratchSize = 128
@@ -26,15 +28,35 @@ const (
 	// ipAddrTextScratchSize holds any canonical IP address without a zone.
 	ipAddrTextScratchSize = len("ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff")
 
-	flagSessionID         = 1 << 0
-	flagCommonName        = 1 << 1
-	flagIPAddrV4          = 1 << 2
-	flagIPAddrV6          = 1 << 3
-	flagIPAddrText        = 1 << 4
-	flagIPPort            = 1 << 5
-	flagUsernameIsDefined = 1 << 6
-	flagNonce             = 1 << 7
+	// nonceSize is the number of bytes in the derived OIDC nonce.
+	nonceSize = 16
+	// nonceLabel separates the OIDC nonce from other values derived from the cipher.
+	nonceLabel = "oidc-nonce"
 )
+
+// The payload starts with one header byte: two flags, the form of the IP
+// address, the port flag and the session-state code in the upper three bits.
+// The common name has no flag, because it is rarely empty: it is always
+// written, and an empty one takes a single byte.
+const (
+	flagSessionID         = 1 << 0
+	flagUsernameIsDefined = 1 << 1
+
+	ipAddrNone = 0 << 2
+	ipAddrV4   = 1 << 2
+	ipAddrV6   = 2 << 2
+	ipAddrText = 3 << 2
+	ipAddrMask = 3 << 2
+
+	flagIPPort = 1 << 4
+
+	sessionStateShift = 5
+)
+
+// stateAdditionalData binds a ciphertext to the state and its payload version.
+//
+//nolint:gochecknoglobals
+var stateAdditionalData = []byte{'s', 't', 'a', 't', 'e', binaryStateVersion}
 
 // State represents the context and security information associated with an OAuth2 login flow.
 //
@@ -50,6 +72,11 @@ type State struct {
 	SessionState string
 	// Nonce is the OIDC nonce sent with the authorization request. It is
 	// random per login and the ID token returned for this state must carry it.
+	//
+	// The nonce is not stored in the state. Decrypt derives it from the nonce
+	// of the ciphertext with a secret key, so it is unique per encrypted
+	// state, the same on every Decrypt of that state, and unpredictable
+	// without the secret. Encrypt ignores the field.
 	Nonce  string
 	Client ClientIdentifier
 }
@@ -69,6 +96,7 @@ type ClientIdentifier struct {
 
 // Encrypt serializes the state into a compact binary, authenticated, base64-URL-safe string.
 // The result is safe for use in URL parameters and has a ~1-second resolution timestamp.
+// The Nonce field is not part of the result, see its documentation.
 func Encrypt(cipher *crypto.Cipher, state State) (EncryptedState, error) {
 	if cipher == nil {
 		return "", errors.New("cipher is required")
@@ -78,7 +106,7 @@ func Encrypt(cipher *crypto.Cipher, state State) (EncryptedState, error) {
 
 	data := encodeState(scratch[:0], state)
 
-	encrypted, err := cipher.EncryptStringWithTime(data)
+	encrypted, err := cipher.EncryptStringWithTime(data, stateAdditionalData)
 	if err != nil {
 		return "", fmt.Errorf("encrypt state: %w", err)
 	}
@@ -96,17 +124,19 @@ func Decrypt(cipher *crypto.Cipher, encryptedState EncryptedState) (State, error
 
 	data := scratch[:]
 
-	dataLen, err := cipher.DecryptStringWithTimeInto(data, encryptedState)
+	dataLen, nonce, err := cipher.DecryptStringWithTimeInto(data, encryptedState, stateAdditionalData)
 	if errors.Is(err, io.ErrShortBuffer) {
 		data = make([]byte, dataLen)
-		dataLen, err = cipher.DecryptStringWithTimeInto(data, encryptedState)
+		dataLen, nonce, err = cipher.DecryptStringWithTimeInto(data, encryptedState, stateAdditionalData)
 	}
 
 	if err != nil {
 		return State{}, fmt.Errorf("decrypt state: %w", err)
 	}
 
-	state, err := decodeState(data[:dataLen])
+	oidcNonce := cipher.MAC(nonceLabel, nonce[:])
+
+	state, err := decodeState(data[:dataLen], oidcNonce[:nonceSize])
 	if err != nil {
 		return State{}, fmt.Errorf("decode state: %w", err)
 	}
@@ -116,111 +146,93 @@ func Decrypt(cipher *crypto.Cipher, encryptedState EncryptedState) (State, error
 
 // encodeState appends State as the compact binary payload protected by Encrypt.
 func encodeState(data []byte, state State) []byte {
-	flags, ipAddr := encodeStateFlags(state)
+	header, ipAddr := encodeStateHeader(state)
 
-	data = append(data, binaryStateVersion, flags, encodeSessionState(state.SessionState)[0])
+	data = append(data, header)
 
 	data = appendUvarint(data, state.Client.CID)
 	data = appendUvarint(data, state.Client.KID)
 
-	if flags&flagSessionID != 0 {
+	if header&flagSessionID != 0 {
 		data = appendCompactString(data, state.Client.SessionID)
 	}
 
-	if flags&flagCommonName != 0 {
-		data = appendCompactString(data, state.Client.CommonName)
-	}
+	data = appendCompactString(data, state.Client.CommonName)
 
-	switch {
-	case flags&flagIPAddrV4 != 0:
+	switch header & ipAddrMask {
+	case ipAddrV4:
 		ipBytes := ipAddr.As4()
 		data = append(data, ipBytes[:]...)
-	case flags&flagIPAddrV6 != 0:
+	case ipAddrV6:
 		ipBytes := ipAddr.As16()
 		data = append(data, ipBytes[:]...)
-	case flags&flagIPAddrText != 0:
+	case ipAddrText:
 		data = appendCompactString(data, state.IPAddr)
 	}
 
-	if flags&flagIPPort != 0 {
+	if header&flagIPPort != 0 {
 		data = appendCompactString(data, state.IPPort)
-	}
-
-	if flags&flagNonce != 0 {
-		data = appendCompactString(data, state.Nonce)
 	}
 
 	return data
 }
 
-// encodeStateFlags derives the optional-field bitset and parsed IP address for binary state encoding.
-func encodeStateFlags(state State) (byte, netip.Addr) {
-	var flags byte
+// encodeStateHeader derives the header byte and the parsed IP address for binary state encoding.
+func encodeStateHeader(state State) (byte, netip.Addr) {
+	header := (encodeSessionState(state.SessionState)[0] - SessionNoState[0]) << sessionStateShift
 
 	if state.Client.SessionID != "" {
-		flags |= flagSessionID
-	}
-
-	if state.Client.CommonName != "" {
-		flags |= flagCommonName
+		header |= flagSessionID
 	}
 
 	if state.Client.UsernameIsDefined != 0 {
-		flags |= flagUsernameIsDefined
+		header |= flagUsernameIsDefined
 	}
 
 	if state.IPPort != "" {
-		flags |= flagIPPort
+		header |= flagIPPort
 	}
 
-	if state.Nonce != "" {
-		flags |= flagNonce
-	}
+	ipForm, ipAddr := encodeIPAddrForm(state.IPAddr)
 
-	ipFlag, ipAddr := encodeIPAddrFlag(state.IPAddr)
-
-	return flags | ipFlag, ipAddr
+	return header | ipForm, ipAddr
 }
 
-// encodeIPAddrFlag returns the flag for how the IP address is stored and the
-// parsed address for the binary forms.
-func encodeIPAddrFlag(text string) (byte, netip.Addr) {
+// encodeIPAddrForm returns the header bits for how the IP address is stored
+// and the parsed address for the binary forms.
+func encodeIPAddrForm(text string) (byte, netip.Addr) {
 	if text == "" {
-		return 0, netip.Addr{}
+		return ipAddrNone, netip.Addr{}
 	}
 
 	addr, err := netip.ParseAddr(text)
 	if err != nil {
-		return flagIPAddrText, netip.Addr{}
+		return ipAddrText, netip.Addr{}
 	}
 
 	var scratch [ipAddrTextScratchSize]byte
 
 	// Binary fields cannot hold an IPv6 zone, so zoned addresses stay text.
 	if addr.Zone() != "" || string(addr.AppendTo(scratch[:0])) != text {
-		return flagIPAddrText, netip.Addr{}
+		return ipAddrText, netip.Addr{}
 	}
 
 	if addr.Is4() {
-		return flagIPAddrV4, addr
+		return ipAddrV4, addr
 	}
 
-	return flagIPAddrV6, addr
+	return ipAddrV6, addr
 }
 
-// decodeState parses a compact binary state payload after cryptographic verification.
-func decodeState(data []byte) (State, error) {
-	if len(data) < 3 {
-		return State{}, fmt.Errorf("state is too short: %d bytes", len(data))
+// decodeState parses a compact binary state payload after cryptographic
+// verification. The nonce is the derived OIDC nonce in binary form.
+func decodeState(data, nonce []byte) (State, error) {
+	if len(data) == 0 {
+		return State{}, errors.New("state is empty")
 	}
 
-	if data[0] != binaryStateVersion {
-		return State{}, fmt.Errorf("unsupported state version: %d", data[0])
-	}
-
-	flags := data[1]
-	sessionState := decodeSessionState(string(data[2]))
-	data = data[3:]
+	header := data[0]
+	data = data[1:]
 
 	cid, data, err := readUvarint(data)
 	if err != nil {
@@ -236,17 +248,17 @@ func decodeState(data []byte) (State, error) {
 		Client: ClientIdentifier{
 			CID:               cid,
 			KID:               kid,
-			UsernameIsDefined: boolToInt(flags&flagUsernameIsDefined != 0),
+			UsernameIsDefined: boolToInt(header&flagUsernameIsDefined != 0),
 		},
-		SessionState: sessionState,
+		SessionState: decodeSessionState(string(SessionNoState[0] + header>>sessionStateShift)),
 	}
 
-	return decodeStateFields(state, flags, data)
+	return decodeStateFields(state, header, data, nonce)
 }
 
-// decodeStateFields reads the optional fields controlled by the state flags.
+// decodeStateFields reads the optional fields controlled by the state header.
 // All decoded string fields share one immutable backing string.
-func decodeStateFields(state State, flags byte, data []byte) (State, error) {
+func decodeStateFields(state State, header byte, data, nonce []byte) (State, error) {
 	var (
 		scratch [stateStringScratchSize]byte
 		err     error
@@ -254,42 +266,39 @@ func decodeStateFields(state State, flags byte, data []byte) (State, error) {
 
 	text := scratch[:0]
 
-	text, data, err = readFlaggedString(flags, flagSessionID, data, text, "SessionID")
+	text, data, err = readFlaggedString(header, flagSessionID, data, text, "SessionID")
 	if err != nil {
 		return State{}, err
 	}
 
 	sessionIDEnd := len(text)
 
-	text, data, err = readFlaggedString(flags, flagCommonName, data, text, "CommonName")
+	text, data, err = readCompactString(data, text)
 	if err != nil {
-		return State{}, err
+		return State{}, fmt.Errorf("read CommonName: %w", err)
 	}
 
 	commonNameEnd := len(text)
 
-	text, data, err = readIPAddr(flags, data, text)
+	text, data, err = readIPAddr(header, data, text)
 	if err != nil {
 		return State{}, fmt.Errorf("read IPAddr: %w", err)
 	}
 
 	ipAddrEnd := len(text)
 
-	text, data, err = readFlaggedString(flags, flagIPPort, data, text, "IPPort")
+	text, data, err = readFlaggedString(header, flagIPPort, data, text, "IPPort")
 	if err != nil {
 		return State{}, err
 	}
 
 	ipPortEnd := len(text)
 
-	text, data, err = readFlaggedString(flags, flagNonce, data, text, "Nonce")
-	if err != nil {
-		return State{}, err
-	}
-
 	if len(data) != 0 {
 		return State{}, fmt.Errorf("unexpected trailing state data: %d bytes", len(data))
 	}
+
+	text = hex.AppendEncode(text, nonce)
 
 	packed := string(text)
 
@@ -303,7 +312,7 @@ func decodeStateFields(state State, flags byte, data []byte) (State, error) {
 }
 
 // readFlaggedString appends the string field named name to dst when flag is
-// set in flags, and returns dst unchanged otherwise.
+// set in the header, and returns dst unchanged otherwise.
 func readFlaggedString(flags, flag byte, data, dst []byte, name string) ([]byte, []byte, error) {
 	if flags&flag == 0 {
 		return dst, data, nil
@@ -317,14 +326,14 @@ func readFlaggedString(flags, flag byte, data, dst []byte, name string) ([]byte,
 	return dst, data, nil
 }
 
-// readIPAddr appends the IP address field indicated by the state flags to dst.
-func readIPAddr(flags byte, data, dst []byte) ([]byte, []byte, error) {
-	switch {
-	case flags&flagIPAddrV4 != 0:
+// readIPAddr appends the IP address field indicated by the state header to dst.
+func readIPAddr(header byte, data, dst []byte) ([]byte, []byte, error) {
+	switch header & ipAddrMask {
+	case ipAddrV4:
 		return readIPAddrV4(data, dst)
-	case flags&flagIPAddrV6 != 0:
+	case ipAddrV6:
 		return readIPAddrV6(data, dst)
-	case flags&flagIPAddrText != 0:
+	case ipAddrText:
 		return readCompactString(data, dst)
 	default:
 		return dst, data, nil

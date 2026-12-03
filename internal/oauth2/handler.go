@@ -26,8 +26,11 @@ import (
 
 const (
 	profileSelectorEmptyUsername = "-"
-	title                        = "title"
-	message                      = "message"
+	// profileSelectorTokenAdditionalData keeps a profile selector token from
+	// being accepted as an OAuth2 state, which the same cipher encrypts.
+	profileSelectorTokenAdditionalData = "profile-selector"
+	title                              = "title"
+	message                            = "message"
 )
 
 type openvpnManagementClient interface {
@@ -52,7 +55,7 @@ func (c *Client) OAuth2Start() http.Handler {
 		}
 
 		// decode the state GET parameter
-		session, err := state.Decrypt(c.stateCrypto, encryptedOIDCState)
+		session, err := c.decryptState(encryptedOIDCState)
 		if err != nil {
 			c.logger.LogAttrs(ctx, slog.LevelWarn, "invalid state: "+err.Error())
 			w.WriteHeader(http.StatusBadRequest)
@@ -75,12 +78,6 @@ func (c *Client) OAuth2Start() http.Handler {
 
 				return
 			}
-		}
-
-		if c.conf.OAuth2.Nonce && session.Nonce == "" {
-			c.writeHTTPError(ctx, w, logger, http.StatusBadRequest, "Invalid State", "state does not contain a nonce")
-
-			return
 		}
 
 		logger.LogAttrs(ctx, slog.LevelInfo, "initialize authorization via oauth2")
@@ -120,7 +117,7 @@ func (c *Client) OAuth2Callback() http.Handler {
 			return
 		}
 
-		oAuth2State, err := state.Decrypt(c.stateCrypto, encryptedOAuth2State)
+		oAuth2State, err := c.decryptState(encryptedOAuth2State)
 		if err != nil {
 			c.writeHTTPError(ctx, w, c.logger, http.StatusBadRequest, "Invalid State", err.Error())
 
@@ -132,12 +129,6 @@ func (c *Client) OAuth2Callback() http.Handler {
 		clientID := c.getClientID(oAuth2State)
 
 		if c.conf.OAuth2.Nonce {
-			if oAuth2State.Nonce == "" {
-				c.writeHTTPError(ctx, w, logger, http.StatusBadRequest, "Invalid State", "state does not contain a nonce")
-
-				return
-			}
-
 			r = r.WithContext(context.WithValue(ctx, types.CtxNonce{}, oAuth2State.Nonce))
 		}
 
@@ -197,7 +188,7 @@ func (c *Client) OAuth2ProfileSubmit() http.Handler {
 			return
 		}
 
-		tokenBytes, err := c.stateCrypto.DecryptStringWithTime(encryptedToken)
+		tokenBytes, err := c.stateCrypto.DecryptStringWithTime(encryptedToken, []byte(profileSelectorTokenAdditionalData))
 		if err != nil {
 			c.writeHTTPError(ctx, w, c.logger, http.StatusBadRequest, "Invalid token", err.Error())
 
@@ -212,7 +203,7 @@ func (c *Client) OAuth2ProfileSubmit() http.Handler {
 			return
 		}
 
-		oAuth2State, err := state.Decrypt(c.stateCrypto, token.EncryptedOAuth2State)
+		oAuth2State, err := c.decryptState(token.EncryptedOAuth2State)
 		if err != nil {
 			c.writeHTTPError(ctx, w, c.logger, http.StatusBadRequest, "Invalid State", err.Error())
 
@@ -741,7 +732,7 @@ func (c *Client) createProfileSelectorToken(
 		return "", fmt.Errorf("unable to marshal profile selector token: %w", err)
 	}
 
-	encryptedToken, err := c.stateCrypto.EncryptStringWithTime(tokenBytes)
+	encryptedToken, err := c.stateCrypto.EncryptStringWithTime(tokenBytes, []byte(profileSelectorTokenAdditionalData))
 	if err != nil {
 		return "", fmt.Errorf("unable to encrypt profile selector token: %w", err)
 	}
@@ -755,7 +746,7 @@ func (c *Client) httpErrorHandler(
 ) {
 	logger := c.logger
 
-	session, err := state.Decrypt(c.stateCrypto, encryptedSession)
+	session, err := c.decryptState(encryptedSession)
 	if err == nil {
 		logger = c.createSessionLogger(session)
 

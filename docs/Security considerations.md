@@ -10,16 +10,26 @@ openvpn-auth-oauth2 uses **AES-256-GCM authenticated encryption** to protect:
 This approach provides:
 - ✅ **Confidentiality**: Sensitive values are encrypted
 - ✅ **Integrity and authentication**: Modified values are rejected
-- ✅ **Random nonces**: Go generates and prepends a fresh 96-bit nonce
+- ✅ **Unique nonces**: Every encryption uses a fresh 96-bit nonce
 - ✅ **Bounded overhead**: The nonce and authentication tag add 28 bytes
 
-An encryption key must not protect more than `2^32` messages.
+Refresh tokens use a random 96-bit nonce. An encryption key must not protect
+more than `2^32` of these messages.
+
+State parameters must stay short, because OpenVPN limits the length of the
+authentication URL. Their nonce is the 32-bit issue time followed by 64 random
+bits, so the time needs no extra bytes. Such a nonce can only repeat within the
+same second. The risk stays below the usual `2^-32` bound for up to about
+90,000 logins per second.
 
 ## OIDC Nonce
 
-With `oauth2.nonce` enabled (the default), every login gets a random nonce. It
-travels inside the encrypted state and is stored with the refresh token, so the
-ID token returned for a login or a refresh must carry the nonce of that login.
+With `oauth2.nonce` enabled (the default), every login gets its own nonce. It is
+not sent to the VPN client. openvpn-auth-oauth2 derives it with HMAC-SHA256 from
+the encrypted state of the login, using a key derived from `http.secret`. The
+nonce is unique per login and cannot be predicted without the secret. It is
+stored with the refresh token, so the ID token returned for a login or a refresh
+must carry the nonce of that login.
 
 ## Revoked Identity Provider Sessions
 

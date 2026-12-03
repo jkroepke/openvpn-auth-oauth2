@@ -27,31 +27,6 @@ import (
 
 const invalid = "invalid"
 
-func TestOAuth2StartRejectsStateWithoutNonce(t *testing.T) {
-	t.Parallel()
-
-	conf := config.Defaults
-	conf.HTTP.Secret = testsuite.Secret
-	conf.HTTP.Check.IPAddr = false
-	conf.OAuth2.Endpoints = config.OAuth2Endpoints{}
-
-	suite := testsuite.New(&conf)
-	suite.SetupMockEnvironment(t.Context(), t, nil)
-
-	// The suite enables oauth2.nonce; a state without a nonce cannot be verified later.
-	session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
-		Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"},
-		IPAddr: "127.0.0.1",
-		IPPort: "12345",
-	})
-	require.NoError(t, err)
-
-	resp, _, err := suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
-	require.NoError(t, err)
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode, suite.Logs())
-	require.Contains(t, suite.Logs(), "state does not contain a nonce")
-}
-
 func TestHandler(t *testing.T) {
 	t.Parallel()
 
@@ -679,10 +654,7 @@ func TestHandler(t *testing.T) {
 			case tc.state == (state.State{}):
 				session = ""
 			default:
-				sessionState := tc.state
-				sessionState.Nonce = "test-nonce"
-
-				session, err = state.Encrypt(testsuite.NewCipher(t), sessionState)
+				session, err = state.Encrypt(testsuite.NewCipher(t), tc.state)
 				require.NoError(t, err)
 			}
 
@@ -932,7 +904,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 			func(t *testing.T) *http.Request {
 				t.Helper()
 
-				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte("-"))
+				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte("-"), []byte("profile-selector"))
 				require.NoError(t, err)
 
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/profile-submit",
@@ -951,7 +923,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 			func(t *testing.T) *http.Request {
 				t.Helper()
 
-				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte(`{}`))
+				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte(`{}`), []byte("profile-selector"))
 				require.NoError(t, err)
 
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/profile-submit",
@@ -976,7 +948,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 				encryptedState, err := state.Encrypt(testsuite.NewCipher(t), sessionState)
 				require.NoError(t, err)
 
-				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte(fmt.Sprintf(`{"state": %q}`, encryptedState)))
+				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte(fmt.Sprintf(`{"state": %q}`, encryptedState)), []byte("profile-selector"))
 				require.NoError(t, err)
 
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/profile-submit",
@@ -1134,7 +1106,7 @@ func TestOAuth2CallbackProviderUnreachable(t *testing.T) {
 	suite.SetupMockEnvironment(ctx, t, nil)
 	suite.ExpectVersionAndReleaseHold(t)
 
-	sessionState := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345", Nonce: "test-nonce"}
+	sessionState := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345"}
 	session, err := state.Encrypt(testsuite.NewCipher(t), sessionState)
 	require.NoError(t, err)
 
