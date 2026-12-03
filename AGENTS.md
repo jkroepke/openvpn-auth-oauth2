@@ -61,6 +61,12 @@ caller denies the client with `deny.ReasonOf(err, deny.AcceptFailed)`. Never cla
 no structured distinction, keep the generic classification. See
 [issue #1121](https://github.com/jkroepke/openvpn-auth-oauth2/issues/1121).
 
+`rp.CodeExchangeHandler` passes a failed token exchange or userinfo request
+to the `UnauthorizedHandler` only as text. To tell an unreachable provider
+apart from a rejected login, the relying party's HTTP client records transport
+errors in the callback request's context (`internal/oauth2/provider_errors.go`),
+and the handler denies with `deny.ProviderUnavailable` if one was recorded.
+
 ## Plugin cgo pointer checks
 
 Compile all tests with `GOEXPERIMENT=cgocheck2`; the `Makefile` and CI test job

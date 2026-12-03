@@ -5,5 +5,7 @@
   "Please contact your administrator.": "管理者に連絡してください。",
   "You can close this window now.": "このウィンドウを閉じても構いません。",
   "Select Profile": "プロファイルを選択",
-  "Please select your client configuration profile.": "クライアント構成プロファイルを選択してください。"
+  "Please select your client configuration profile.": "クライアント構成プロファイルを選択してください。",
+  "Sign-in failed": "サインインに失敗しました",
+  "The identity provider could not be reached. Please try again later.": "IDプロバイダーに接続できませんでした。しばらくしてから再度お試しください。"
 }

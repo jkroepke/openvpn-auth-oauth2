@@ -31,6 +31,7 @@ func TestReason(t *testing.T) {
 		{"unable to create profile selector", deny.ProfileSelectorUnavailable, true},
 		{"client configuration not found", deny.ClientConfigUnavailable, true},
 		{"authentication acceptance failed", deny.AcceptFailed, true},
+		{"identity provider unreachable", deny.ProviderUnavailable, true},
 		{"internal error", deny.Reason(0), true},
 	}
 

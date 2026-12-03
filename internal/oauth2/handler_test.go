@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -1101,4 +1102,71 @@ func TestOAuth2Callback(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+// TestOAuth2CallbackProviderUnreachable checks that a token exchange that fails
+// in transport, for example on a DNS failure, is reported as an internal error
+// and not as a rejected login. See issue #1121.
+func TestOAuth2CallbackProviderUnreachable(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := config.Defaults
+	conf.HTTP.Secret = testsuite.Secret
+	conf.HTTP.Check.IPAddr = false
+	conf.OAuth2.Scopes = []string{oauth2types.ScopeOpenID, oauth2types.ScopeProfile}
+	conf.OpenVPN.Bypass.CommonNames = make(types.RegexpSlice, 0)
+	conf.OAuth2.OpenVPNUsername = "token.claims." + testsuite.SubjectClaim
+
+	errLookup := errors.New("dial tcp: lookup idp.example.com: i/o timeout")
+
+	suite := testsuite.New(&conf, testsuite.WithHTTPTransport(testsuite.NewRoundTripperFunc(http.DefaultTransport,
+		func(rt http.RoundTripper, req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/oauth/token" {
+				return nil, errLookup
+			}
+
+			return rt.RoundTrip(req)
+		},
+	)))
+	suite.SetupMockEnvironment(ctx, t, nil)
+	suite.ExpectVersionAndReleaseHold(t)
+
+	sessionState := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345", Nonce: "test-nonce"}
+	session, err := state.Encrypt(testsuite.NewCipher(t), sessionState)
+	require.NoError(t, err)
+
+	var (
+		resp   *http.Response
+		body   []byte
+		reqErr error
+	)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		resp, body, reqErr = suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
+	}()
+
+	suite.ExpectMessage(t, `client-deny 0 1 "identity provider unreachable"`)
+	suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for request to finish. Logs:\n\n%s", suite.Logs())
+	}
+
+	require.NoError(t, reqErr)
+	require.Equal(t, http.StatusInternalServerError, resp.StatusCode, suite.Logs())
+	require.Contains(t, string(body), "Sign-in failed")
+	require.Contains(t, string(body), "The identity provider could not be reached. Please try again later.")
+	require.NotContains(t, string(body), "Access denied")
+	require.NotContains(t, string(body), "i/o timeout", "technical details must not reach the browser")
+	require.Contains(t, suite.Logs(), "Identity provider unreachable")
+	require.Contains(t, suite.Logs(), "level=ERROR")
 }

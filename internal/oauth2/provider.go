@@ -10,6 +10,7 @@ import (
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/crypto"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/deny"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/metrics"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/oauth2/types"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/sessionregistry"
@@ -184,12 +185,19 @@ func (c *Client) getRelyingPartyOptions(httpClient *http.Client) []rp.Option {
 		rp.WithSigningAlgsFromDiscovery(),
 		rp.WithCookieHandler(cookieHandler),
 		rp.WithVerifierOpts(verifierOpts...),
-		rp.WithHTTPClient(httpClient),
+		rp.WithHTTPClient(withProviderErrorRecording(httpClient)),
 		rp.WithErrorHandler(func(w http.ResponseWriter, r *http.Request, errorType, errorDesc, encryptedSession string) {
-			c.httpErrorHandler(r.Context(), w, http.StatusInternalServerError, errorType, errorDesc, encryptedSession)
+			c.httpErrorHandler(r.Context(), w, http.StatusInternalServerError, deny.ClientRejected, errorType, errorDesc, encryptedSession)
 		}),
 		rp.WithUnauthorizedHandler(func(w http.ResponseWriter, r *http.Request, errorDesc, encryptedSession string) {
-			c.httpErrorHandler(r.Context(), w, http.StatusUnauthorized, "Unauthorized", errorDesc, encryptedSession)
+			if err := providerError(r.Context()); err != nil {
+				reason := deny.ProviderUnavailable
+				c.httpErrorHandler(r.Context(), w, reason.HTTPStatus(), reason, "Identity provider unreachable", errorDesc, encryptedSession)
+
+				return
+			}
+
+			c.httpErrorHandler(r.Context(), w, http.StatusUnauthorized, deny.ClientRejected, "Unauthorized", errorDesc, encryptedSession)
 		}),
 	)
 
