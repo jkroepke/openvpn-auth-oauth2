@@ -19,8 +19,8 @@ more than `2^32` of these messages.
 State parameters must stay short, because OpenVPN limits the length of the
 authentication URL. Their nonce is the 32-bit issue time followed by 64 random
 bits, so the time needs no extra bytes. Such a nonce can only repeat within the
-same second. The risk stays below the usual `2^-32` bound for up to about
-90,000 logins per second.
+same second. At ten logins per second, the chance of a repeat within a whole
+year stays below the usual `2^-32` bound.
 
 ## OIDC Nonce
 

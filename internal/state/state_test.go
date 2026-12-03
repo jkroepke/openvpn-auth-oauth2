@@ -227,20 +227,21 @@ func TestStateNonce(t *testing.T) {
 	require.NotEqual(t, firstState.Nonce, secondState.Nonce)
 	require.NotEqual(t, "ignored", firstState.Nonce)
 
-	// It is not visible in the encrypted state.
+	// The state has no room for a stored nonce: besides the 12-byte GCM nonce
+	// and the 16-byte tag, it holds the header, CID, KID and the common name.
 	raw, err := base64.RawURLEncoding.DecodeString(first)
 	require.NoError(t, err)
+	require.Len(t, raw, 12+16+3+1+3)
 
-	nonce, err := hex.DecodeString(firstState.Nonce)
-	require.NoError(t, err)
-	require.NotContains(t, string(raw), string(nonce))
+	// The nonce is the HMAC of the GCM nonce, so it depends on the secret.
+	sum := cipher.MAC("oidc-nonce", raw[:12])
+	require.Equal(t, hex.EncodeToString(sum[:16]), firstState.Nonce)
 
-	// Another secret derives another nonce, if it could decrypt the state at all.
 	otherCipher, err := crypto.New("another secret")
 	require.NoError(t, err)
 
-	_, err = state.Decrypt(otherCipher, first)
-	require.ErrorContains(t, err, "ciphertext authentication failed")
+	otherSum := otherCipher.MAC("oidc-nonce", raw[:12])
+	require.NotEqual(t, sum, otherSum)
 }
 
 func TestStateLength(t *testing.T) {

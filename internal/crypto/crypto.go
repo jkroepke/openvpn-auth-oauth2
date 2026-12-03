@@ -178,7 +178,12 @@ func (c *Cipher) MAC(label string, data []byte) [sha256.Size]byte {
 		data = data[n:]
 	}
 
-	return [sha256.Size]byte(state.mac.Sum(state.buffer[:0]))
+	sum := [sha256.Size]byte(state.mac.Sum(state.buffer[:0]))
+
+	// Like putScratch, leave neither input nor result in pooled memory.
+	clear(state.buffer[:])
+
+	return sum
 }
 
 // pooledMAC is an HMAC state keyed with the MAC key of a Cipher.

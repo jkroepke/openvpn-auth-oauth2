@@ -34,6 +34,21 @@ func TestEncodeStateUsesCompactBinaryPayload(t *testing.T) {
 	}, payload)
 }
 
+func TestSessionStateCodesFitHeader(t *testing.T) {
+	t.Parallel()
+
+	require.Len(t, sessionStateReverseMap, len(sessionStateMap))
+
+	for name, code := range sessionStateMap {
+		require.Len(t, code, 1)
+		require.Less(t, code[0]-SessionNoState[0], byte(1<<(8-sessionStateShift)), name)
+
+		decoded, err := decodeState(encodeState(nil, State{SessionState: name}), nil)
+		require.NoError(t, err)
+		require.Equal(t, name, decoded.SessionState)
+	}
+}
+
 func TestEncodeStateSize(t *testing.T) {
 	t.Parallel()
 

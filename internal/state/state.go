@@ -50,6 +50,9 @@ const (
 
 	flagIPPort = 1 << 4
 
+	// sessionStateShift leaves three bits for the session-state code. All
+	// eight codes are in use, so one more session state needs a new header
+	// layout; TestSessionStateCodesFitHeader guards this.
 	sessionStateShift = 5
 )
 
