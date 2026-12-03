@@ -311,6 +311,17 @@ func (t *Transmitter) RotateKey(tb testing.TB) {
 	})
 }
 
+// RetireKeys removes every key except the current one from the JWK Set, as a
+// transmitter does when it completes a key rollover or drops a compromised
+// key. SETs signed with a retired key no longer verify once the receiver
+// fetches the JWK Set again.
+func (t *Transmitter) RetireKeys() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.keys = t.keys[len(t.keys)-1:]
+}
+
 // Emit signs set with the current key, queues it for poll delivery and
 // returns its jti.
 func (t *Transmitter) Emit(tb testing.TB, set SET, opts ...SignOption) string {

@@ -204,3 +204,37 @@ func TestSSFReceiverService(t *testing.T) {
 		assert.Len(t, recorder.handled(), 1)
 	})
 }
+
+func TestSSFKeySetDropsRetiredKeys(t *testing.T) {
+	t.Parallel()
+
+	const ttl = 100 * time.Millisecond
+
+	transmitter := ssftest.New(t)
+	verifier := ssf.NewVerifier(ssf.VerifierConfig{
+		KeySet:   newSSFKeySet(transmitter.Client(), transmitter.JWKSURI(), ttl),
+		Issuer:   transmitter.Issuer(),
+		Audience: transmitter.Audience(),
+		MaxAge:   time.Hour,
+	})
+
+	oldToken := transmitter.Sign(t, transmitter.NewSessionRevoked(ssftest.IssSub("https://idp.example.com", "user-1")))
+
+	_, err := verifier.Verify(t.Context(), oldToken)
+	require.NoError(t, err)
+
+	transmitter.RotateKey(t)
+	transmitter.RetireKeys()
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		_, err := verifier.Verify(t.Context(), oldToken)
+
+		var verifyErr *ssf.Error
+		if assert.ErrorAs(collect, err, &verifyErr) {
+			assert.Equal(collect, ssf.ErrorCodeInvalidKey, verifyErr.Code)
+		}
+	}, 5*time.Second, ttl/2, "a SET signed with a retired key must be rejected once the cache expired")
+
+	_, err = verifier.Verify(t.Context(), transmitter.Sign(t, transmitter.NewSessionRevoked(ssftest.IssSub("https://idp.example.com", "user-1"))))
+	require.NoError(t, err)
+}
