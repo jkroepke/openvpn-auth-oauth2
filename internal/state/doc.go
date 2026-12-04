@@ -13,12 +13,17 @@
 // and OpenVPN accepts at most 256 characters for a single management parameter
 // (OPTION_PARM_SIZE in OpenVPN's options.h). The encrypted state shares that
 // budget with the "WEB_AUTH::" prefix, the configured base URL, and the
-// callback path. Encrypt therefore uses a versioned binary payload with
-// varint client identifiers, flag-controlled optional fields, compact
-// session-state codes, binary IP address fields, compact binary forms for
-// decimal and hexadecimal strings such as certificate serials, digests and the
-// OIDC nonce, a 4-byte issued timestamp,
-// unpadded URL-safe base64, and an AES-256-GCM envelope. This keeps the
-// parameter inside the OpenVPN management interface constraint while
-// preserving integrity and expiry checks for untrusted input.
+// callback path. Encrypt therefore uses a binary payload: one header byte with
+// flags, the form of the IP address and the session-state code, varint client
+// identifiers, binary IP address fields, and compact binary forms for
+// decimal, hexadecimal, base64 and lowercase strings such as certificate
+// serials, digests, the session ID and email addresses. The payload is
+// encoded as unpadded URL-safe base64 inside an AES-256-GCM envelope.
+//
+// Three values cost no bytes at all. The issued timestamp is the first part
+// of the GCM nonce. The format version is authenticated as GCM additional
+// data, so a state of another version fails authentication. The OIDC nonce is
+// derived from the GCM nonce with a secret key instead of being stored. This
+// keeps the parameter inside the OpenVPN management interface constraint
+// while preserving integrity and expiry checks for untrusted input.
 package state

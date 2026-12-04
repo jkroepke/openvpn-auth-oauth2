@@ -4,11 +4,14 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"strings"
 	"sync"
@@ -16,15 +19,18 @@ import (
 )
 
 const (
-	aes256KeySize     = 32
-	aesGCMNonceSize   = 12
-	aesGCMTagSize     = 16
-	keyDerivationInfo = "aes-256-gcm"
-	defaultMaxAge     = 2 * time.Minute
-	// issuedTimestampSize is the length of the binary issued timestamp prefix.
+	aes256KeySize          = 32
+	aesGCMNonceSize        = 12
+	aesGCMTagSize          = 16
+	keyDerivationInfo      = "aes-256-gcm"
+	timedKeyDerivationInfo = "aes-256-gcm-timed"
+	macDerivationInfo      = "hmac-sha256"
+	defaultMaxAge          = 2 * time.Minute
+	// issuedTimestampSize is the length of the issued timestamp at the start
+	// of the nonce of a timestamped payload.
 	issuedTimestampSize = 4
 
-	// timedPlainTextScratchSize covers typical authentication payloads while append retains a heap fallback.
+	// timedPlainTextScratchSize covers typical authentication payloads while encryption retains a heap fallback.
 	timedPlainTextScratchSize = 128
 	timedEncryptedScratchSize = timedPlainTextScratchSize + aesGCMNonceSize + aesGCMTagSize
 	base64SourceChunkSize     = timedEncryptedScratchSize - timedEncryptedScratchSize%3
@@ -37,11 +43,21 @@ var ErrCipherTextBlockSize = errors.New("ciphertext block size is too short")
 // ErrAuthenticationFailed is returned when ciphertext authentication fails.
 var ErrAuthenticationFailed = errors.New("ciphertext authentication failed")
 
+// Nonce is the nonce of a timestamped payload: the issued timestamp followed
+// by random bytes. It is unique per encryption and authenticated with it.
+type Nonce [aesGCMNonceSize]byte
+
 // Cipher provides authenticated encryption using AES-256-GCM.
 type Cipher struct {
 	scratchPool sync.Pool
-	aead        cipher.AEAD
-	maxAge      time.Duration
+	// macPool holds pooledMAC values keyed with macKey.
+	macPool sync.Pool
+	// aead generates a random nonce for each encryption.
+	aead cipher.AEAD
+	// timedAEAD takes the nonce of timestamped payloads from the caller.
+	timedAEAD cipher.AEAD
+	maxAge    time.Duration
+	macKey    [sha256.Size]byte
 }
 
 // pooledScratch keeps timed-encryption and decryption scratch between calls.
@@ -75,10 +91,36 @@ func NewWithMaxAge(encryptionKey string, maxAge time.Duration) (*Cipher, error) 
 		return nil, fmt.Errorf("create aes-gcm: %w", err)
 	}
 
-	result := &Cipher{
-		aead:   aead,
-		maxAge: maxAge,
+	// Timestamped payloads build their nonce differently, so they get a key of their own.
+	timedKey, err := hkdf.Key(sha256.New, []byte(encryptionKey), nil, timedKeyDerivationInfo, aes256KeySize)
+	if err != nil {
+		return nil, fmt.Errorf("derive timed aes-256 key: %w", err)
 	}
+	defer clear(timedKey)
+
+	timedBlock, err := aes.NewCipher(timedKey)
+	if err != nil {
+		return nil, fmt.Errorf("create aes cipher: %w", err)
+	}
+
+	timedAEAD, err := cipher.NewGCM(timedBlock)
+	if err != nil {
+		return nil, fmt.Errorf("create aes-gcm: %w", err)
+	}
+
+	macKey, err := hkdf.Key(sha256.New, []byte(encryptionKey), nil, macDerivationInfo, sha256.Size)
+	if err != nil {
+		return nil, fmt.Errorf("derive mac key: %w", err)
+	}
+	defer clear(macKey)
+
+	result := &Cipher{
+		aead:      aead,
+		timedAEAD: timedAEAD,
+		maxAge:    maxAge,
+	}
+	copy(result.macKey[:], macKey)
+
 	result.scratchPool.New = func() any {
 		return new(pooledScratch)
 	}
@@ -114,16 +156,59 @@ func (c *Cipher) DecryptBytes(encryptedData []byte) ([]byte, error) {
 	return c.decryptBytesInto(nil, encryptedData)
 }
 
-// EncryptBytesWithTime prefixes plaintext with the current Unix timestamp,
-// encrypts it, and returns raw URL-base64 bytes.
-func (c *Cipher) EncryptBytesWithTime(plainText []byte) ([]byte, error) {
+// MAC returns the HMAC-SHA256 of data under a key derived from the encryption
+// key. The label separates the uses of the key from each other.
+func (c *Cipher) MAC(label string, data []byte) [sha256.Size]byte {
+	state, ok := c.macPool.Get().(*pooledMAC)
+	if !ok {
+		state = &pooledMAC{mac: hmac.New(sha256.New, c.macKey[:])}
+	}
+
+	defer c.macPool.Put(state)
+
+	// The input passes through the pooled buffer, so that neither the
+	// caller's data nor the result move to the heap.
+	state.mac.Reset()
+	state.write(label)
+	state.write("\x00")
+
+	for len(data) > 0 {
+		n := copy(state.buffer[:], data)
+		_, _ = state.mac.Write(state.buffer[:n])
+		data = data[n:]
+	}
+
+	sum := [sha256.Size]byte(state.mac.Sum(state.buffer[:0]))
+
+	// Like putScratch, leave neither input nor result in pooled memory.
+	clear(state.buffer[:])
+
+	return sum
+}
+
+// pooledMAC is an HMAC state keyed with the MAC key of a Cipher.
+type pooledMAC struct {
+	mac    hash.Hash
+	buffer [sha256.BlockSize]byte
+}
+
+// write adds text to the MAC.
+func (m *pooledMAC) write(text string) {
+	for len(text) > 0 {
+		n := copy(m.buffer[:], text)
+		_, _ = m.mac.Write(m.buffer[:n])
+		text = text[n:]
+	}
+}
+
+// EncryptBytesWithTime encrypts plaintext with the current Unix timestamp in
+// the nonce and returns raw URL-base64 bytes. The additional data is
+// authenticated but not part of the result; decryption needs the same value.
+func (c *Cipher) EncryptBytesWithTime(plainText, additionalData []byte) ([]byte, error) {
 	scratch := c.getScratch()
 	defer c.putScratch(scratch)
 
-	encrypted, err := c.encryptTimedBytes(scratch.encrypted[:0], plainText)
-	if err != nil {
-		return nil, err
-	}
+	encrypted := c.encryptTimedBytes(scratch.encrypted[:0], plainText, additionalData)
 
 	encryptedBase64 := make([]byte, base64.RawURLEncoding.EncodedLen(len(encrypted)))
 
@@ -132,22 +217,20 @@ func (c *Cipher) EncryptBytesWithTime(plainText []byte) ([]byte, error) {
 	return encryptedBase64, nil
 }
 
-// EncryptStringWithTime prefixes plaintext with the current Unix timestamp,
-// encrypts it, and returns a raw URL-base64 string.
-func (c *Cipher) EncryptStringWithTime(plainText []byte) (string, error) {
+// EncryptStringWithTime encrypts plaintext with the current Unix timestamp in
+// the nonce and returns a raw URL-base64 string. See EncryptBytesWithTime for
+// the additional data.
+func (c *Cipher) EncryptStringWithTime(plainText, additionalData []byte) (string, error) {
 	scratch := c.getScratch()
 	defer c.putScratch(scratch)
 
-	encrypted, err := c.encryptTimedBytes(scratch.encrypted[:0], plainText)
-	if err != nil {
-		return "", err
-	}
+	encrypted := c.encryptTimedBytes(scratch.encrypted[:0], plainText, additionalData)
 
 	return encodeRawURLBase64String(encrypted), nil
 }
 
 // DecryptBytesWithTime decodes, authenticates, decrypts, and validates the timestamp on raw URL-base64 input.
-func (c *Cipher) DecryptBytesWithTime(encryptedBase64 []byte) ([]byte, error) {
+func (c *Cipher) DecryptBytesWithTime(encryptedBase64, additionalData []byte) ([]byte, error) {
 	if err := checkTokenSize(len(encryptedBase64)); err != nil {
 		return nil, err
 	}
@@ -159,12 +242,14 @@ func (c *Cipher) DecryptBytesWithTime(encryptedBase64 []byte) ([]byte, error) {
 		return nil, fmt.Errorf("base64 decode %q: %w", encryptedBase64, err)
 	}
 
-	return c.decryptTimedPayload(encrypted[:decodedLen])
+	plainText, _, err := c.decryptTimedPayload(encrypted[:decodedLen], additionalData)
+
+	return plainText, err
 }
 
 // DecryptStringWithTime decodes, authenticates, decrypts, and validates
 // the timestamp on raw URL-base64 string input.
-func (c *Cipher) DecryptStringWithTime(encryptedBase64 string) ([]byte, error) {
+func (c *Cipher) DecryptStringWithTime(encryptedBase64 string, additionalData []byte) ([]byte, error) {
 	if err := checkTokenSize(len(encryptedBase64)); err != nil {
 		return nil, err
 	}
@@ -174,20 +259,23 @@ func (c *Cipher) DecryptStringWithTime(encryptedBase64 string) ([]byte, error) {
 		return nil, fmt.Errorf("base64 decode %q: %w", encryptedBase64, err)
 	}
 
-	return c.decryptTimedPayload(encrypted)
+	plainText, _, err := c.decryptTimedPayload(encrypted, additionalData)
+
+	return plainText, err
 }
 
 // DecryptStringWithTimeInto decodes, authenticates, decrypts, and validates
-// raw URL-base64 input into dst. On success, it returns the plaintext length.
+// raw URL-base64 input into dst. On success, it returns the plaintext length
+// and the nonce of the payload.
 // If dst is too short, it returns the required decoded capacity with io.ErrShortBuffer.
-func (c *Cipher) DecryptStringWithTimeInto(dst []byte, encryptedBase64 string) (int, error) {
+func (c *Cipher) DecryptStringWithTimeInto(dst []byte, encryptedBase64 string, additionalData []byte) (int, Nonce, error) {
 	if err := checkTokenSize(len(encryptedBase64)); err != nil {
-		return 0, err
+		return 0, Nonce{}, err
 	}
 
 	decodedLen := base64.RawURLEncoding.DecodedLen(len(encryptedBase64))
 	if len(dst) < decodedLen {
-		return decodedLen, io.ErrShortBuffer
+		return decodedLen, Nonce{}, io.ErrShortBuffer
 	}
 
 	scratch := c.getScratch()
@@ -202,28 +290,39 @@ func (c *Cipher) DecryptStringWithTimeInto(dst []byte, encryptedBase64 string) (
 
 	decodedLen, err := base64.RawURLEncoding.Decode(encrypted, []byte(encryptedBase64))
 	if err != nil {
-		return 0, fmt.Errorf("base64 decode %q: %w", encryptedBase64, err)
+		return 0, Nonce{}, fmt.Errorf("base64 decode %q: %w", encryptedBase64, err)
 	}
 
-	plainText, err := c.decryptTimedPayload(encrypted[:decodedLen])
+	plainText, nonce, err := c.decryptTimedPayload(encrypted[:decodedLen], additionalData)
 	if err != nil {
-		return 0, err
+		return 0, Nonce{}, err
 	}
 
-	return copy(dst, plainText), nil
+	return copy(dst, plainText), nonce, nil
 }
 
-// encryptTimedBytes prefixes plaintext with a timestamp and encrypts it into dst.
-func (c *Cipher) encryptTimedBytes(dst, plainText []byte) ([]byte, error) {
+// encryptTimedBytes encrypts plainText into dst as nonce || ciphertext || tag.
+// The nonce is the issued timestamp followed by random bytes, so the timestamp
+// costs no extra bytes. A nonce repeats only if two encryptions in the same
+// second draw the same 64 random bits.
+func (c *Cipher) encryptTimedBytes(dst, plainText, additionalData []byte) []byte {
 	issued := time.Now().Round(time.Second).Unix()
 
-	var scratch [timedPlainTextScratchSize]byte
+	resultSize := aesGCMNonceSize + len(plainText) + c.timedAEAD.Overhead()
+
+	if cap(dst) < resultSize {
+		dst = make([]byte, 0, resultSize)
+	}
+
+	// The nonce is written straight into the result.
+	nonce := dst[:aesGCMNonceSize]
 
 	// Unix seconds fit into 32 bits until 2106.
-	timedPlainText := binary.BigEndian.AppendUint32(scratch[:0], uint32(issued)) //nolint:gosec // see above
-	timedPlainText = append(timedPlainText, plainText...)
+	binary.BigEndian.PutUint32(nonce, uint32(issued)) //nolint:gosec // see above
+	// crypto/rand.Read never returns an error.
+	_, _ = rand.Read(nonce[issuedTimestampSize:])
 
-	return c.encryptBytesInto(dst, timedPlainText)
+	return c.timedAEAD.Seal(nonce, nonce, plainText, additionalData)
 }
 
 func encodeRawURLBase64String(src []byte) string {
@@ -272,30 +371,29 @@ func (c *Cipher) decryptBytesInto(dst, encryptedData []byte) ([]byte, error) {
 }
 
 // decryptTimedPayload authenticates, decrypts, and validates
-// an already base64-decoded timestamped payload.
-func (c *Cipher) decryptTimedPayload(encrypted []byte) ([]byte, error) {
-	if len(encrypted) < c.aead.Overhead() {
-		return nil, ErrCipherTextBlockSize
+// an already base64-decoded timestamped payload. The plaintext overwrites
+// the ciphertext in encrypted.
+func (c *Cipher) decryptTimedPayload(encrypted, additionalData []byte) ([]byte, Nonce, error) {
+	if len(encrypted) < aesGCMNonceSize+c.timedAEAD.Overhead() {
+		return nil, Nonce{}, ErrCipherTextBlockSize
 	}
 
-	data, err := c.decryptBytesInto(
-		encrypted[:0],
-		encrypted,
-	)
+	nonce := Nonce(encrypted[:aesGCMNonceSize])
+	cipherText := encrypted[aesGCMNonceSize:]
+
+	data, err := c.timedAEAD.Open(cipherText[:0], encrypted[:aesGCMNonceSize], cipherText, additionalData)
 	if err != nil {
-		return nil, err
+		return nil, Nonce{}, ErrAuthenticationFailed
 	}
 
-	issued, data, err := extractIssued(data)
-	if err != nil {
-		return nil, err
-	}
+	// The nonce is authenticated, so the timestamp in it is trustworthy.
+	issued := int64(binary.BigEndian.Uint32(nonce[:issuedTimestampSize]))
 
 	if err := c.validateIssued(issued); err != nil {
-		return nil, err
+		return nil, Nonce{}, err
 	}
 
-	return data, nil
+	return data, nonce, nil
 }
 
 // getScratch returns reusable scratch for timed encryption and decryption.
@@ -321,18 +419,6 @@ func checkTokenSize(encodedLength int) error {
 	}
 
 	return nil
-}
-
-// extractIssued extracts the issued timestamp from the decrypted data.
-// The timestamp is stored as a 4-byte big-endian count of Unix seconds at the
-// beginning of the data. Its binary form keeps encrypted values short enough
-// for the OpenVPN WEB_AUTH parameter.
-func extractIssued(data []byte) (int64, []byte, error) {
-	if len(data) < issuedTimestampSize {
-		return 0, nil, errors.New("invalid data format: no timestamp found")
-	}
-
-	return int64(binary.BigEndian.Uint32(data)), data[issuedTimestampSize:], nil
 }
 
 // validateIssued checks that the issued timestamp is within the accepted clock window.

@@ -1,8 +1,6 @@
 package oauth2
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,9 +14,6 @@ import (
 	"github.com/zitadel/oidc/v3/pkg/client/rp"
 	"golang.org/x/oauth2"
 )
-
-// nonceSize is the number of random bytes in an OIDC nonce.
-const nonceSize = 16
 
 // checkClientIPAddr verifies that the HTTP client address matches the VPN client address from the OAuth2 state.
 func checkClientIPAddr(r *http.Request, conf *config.Config, session state.State) error {
@@ -112,18 +107,6 @@ func getAuthorizeParams(authorizeParams string) ([]rp.URLParamOpt, error) {
 	return params, nil
 }
 
-// newNonce returns a random OIDC nonce. It is stored in the encrypted state and
-// with the refresh token, so it cannot be predicted from the OpenVPN session.
-func newNonce() (string, error) {
-	var nonce [nonceSize]byte
-
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return "", fmt.Errorf("generate nonce: %w", err)
-	}
-
-	return hex.EncodeToString(nonce[:]), nil
-}
-
 // OAuthConfig returns the underlying [oauth2.Config] used by the relying party.
 // It is primarily exposed for tests that need direct access to the client
 // configuration.
@@ -132,21 +115,26 @@ func (c *Client) OAuthConfig() *oauth2.Config {
 }
 
 // EncryptState encrypts an OAuth2 state payload for use in authorization redirects.
-// When oauth2.nonce is enabled, it adds a fresh nonce to the state.
 func (c *Client) EncryptState(oidcState state.State) (state.EncryptedState, error) {
-	if c.conf.OAuth2.Nonce {
-		nonce, err := newNonce()
-		if err != nil {
-			return "", err
-		}
-
-		oidcState.Nonce = nonce
-	}
-
 	encryptedState, err := state.Encrypt(c.stateCrypto, oidcState)
 	if err != nil {
 		return "", fmt.Errorf("encrypt state: %w", err)
 	}
 
 	return encryptedState, nil
+}
+
+// decryptState authenticates and decodes an OAuth2 state. The state carries
+// the OIDC nonce of its login only when oauth2.nonce is enabled.
+func (c *Client) decryptState(encryptedState state.EncryptedState) (state.State, error) {
+	session, err := state.Decrypt(c.stateCrypto, encryptedState)
+	if err != nil {
+		return state.State{}, err //nolint:wrapcheck // callers show the state error as is
+	}
+
+	if !c.conf.OAuth2.Nonce {
+		session.Nonce = ""
+	}
+
+	return session, nil
 }

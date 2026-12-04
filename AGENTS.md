@@ -81,9 +81,18 @@ ciphertext is process-local, is lost on restart, and survives only in-process
 configuration reloads. Do not add refresh-token migration or background
 re-encryption solely for a format change.
 
-The state carries the OIDC nonce of the login (`state.State.Nonce`); the
-callback and the stored refresh token use it, never a value derived from the
-client. Keep it when changing the state or refresh-token format.
+`state.Decrypt` returns the OIDC nonce of the login in `state.State.Nonce`; the
+callback and the stored refresh token use it. The nonce is not stored in the
+state: it is an HMAC of the ciphertext nonce under a key derived from
+`http.secret`, so it is unique per login and unpredictable without the secret.
+Never replace it with a value that the client or OpenVPN controls, such as the
+CID or session ID. Keep it when changing the state or refresh-token format.
+
+The state format version is not transmitted either. It is part of the GCM
+additional data (`stateAdditionalData`), so a state of another version fails
+authentication. Bump `binaryStateVersion` on every payload change. The same
+cipher encrypts profile-selector tokens with different additional data; give
+each new use of the timed cipher its own value.
 
 The state size is bounded by OpenVPN, not by the 1023-byte management line:
 `"WEB_AUTH::<url>"` is one management parameter, and OpenVPN rejects any

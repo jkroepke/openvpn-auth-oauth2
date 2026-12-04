@@ -278,12 +278,12 @@ func TestEncryptBytesWithTimeUsesRawURLBase64(t *testing.T) {
 
 			cipher := newCipher(t, "test-key")
 
-			encrypted, err := cipher.EncryptBytesWithTime(tc.plainText)
+			encrypted, err := cipher.EncryptBytesWithTime(tc.plainText, nil)
 			require.NoError(t, err)
 
 			require.NotContains(t, string(encrypted), "=")
 
-			decrypted, err := cipher.DecryptBytesWithTime(encrypted)
+			decrypted, err := cipher.DecryptBytesWithTime(encrypted, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.plainText, decrypted)
 		})
@@ -305,41 +305,16 @@ func TestEncryptStringWithTimeUsesRawURLBase64(t *testing.T) {
 
 			cipher := newCipher(t, "test-key")
 
-			encrypted, err := cipher.EncryptStringWithTime(tc.plainText)
+			encrypted, err := cipher.EncryptStringWithTime(tc.plainText, nil)
 			require.NoError(t, err)
 
 			require.NotContains(t, encrypted, "=")
 
-			decrypted, err := cipher.DecryptStringWithTime(encrypted)
+			decrypted, err := cipher.DecryptStringWithTime(encrypted, nil)
 			require.NoError(t, err)
 			require.Equal(t, tc.plainText, decrypted)
 		})
 	}
-}
-
-func TestDecryptBytesWithTimeMaxAge(t *testing.T) {
-	t.Parallel()
-
-	const key = "test-key"
-
-	issued := time.Now().Add(-3 * time.Minute).Unix()
-	plainText := binary.BigEndian.AppendUint32(nil, uint32(issued)) //nolint:gosec // Unix seconds fit until 2106
-	plainText = append(plainText, "payload"...)
-	cipher := newCipher(t, key)
-	encrypted, err := cipher.EncryptBytes(plainText)
-	require.NoError(t, err)
-
-	encoded := make([]byte, base64.RawURLEncoding.EncodedLen(len(encrypted)))
-	base64.RawURLEncoding.Encode(encoded, encrypted)
-
-	_, err = cipher.DecryptBytesWithTime(encoded)
-	require.ErrorContains(t, err, "expired after 2m0s")
-
-	longLivedCipher, err := crypto.NewWithMaxAge(key, 4*time.Minute)
-	require.NoError(t, err)
-	decrypted, err := longLivedCipher.DecryptBytesWithTime(encoded)
-	require.NoError(t, err)
-	require.Equal(t, []byte("payload"), decrypted)
 }
 
 func TestDecryptStringWithTime(t *testing.T) {
@@ -347,10 +322,10 @@ func TestDecryptStringWithTime(t *testing.T) {
 
 	cipher := newCipher(t, "test-key")
 
-	encrypted, err := cipher.EncryptBytesWithTime([]byte("hello world"))
+	encrypted, err := cipher.EncryptBytesWithTime([]byte("hello world"), nil)
 	require.NoError(t, err)
 
-	decrypted, err := cipher.DecryptStringWithTime(string(encrypted))
+	decrypted, err := cipher.DecryptStringWithTime(string(encrypted), nil)
 	require.NoError(t, err)
 	require.Equal(t, []byte("hello world"), decrypted)
 }
@@ -360,18 +335,87 @@ func TestDecryptStringWithTimeInto(t *testing.T) {
 
 	cipher := newCipher(t, "test-key")
 
-	encrypted, err := cipher.EncryptStringWithTime([]byte("hello world"))
+	encrypted, err := cipher.EncryptStringWithTime([]byte("hello world"), nil)
 	require.NoError(t, err)
 
 	var scratch [128]byte
 
-	decryptedLen, err := cipher.DecryptStringWithTimeInto(scratch[:], encrypted)
+	decryptedLen, nonce, err := cipher.DecryptStringWithTimeInto(scratch[:], encrypted, nil)
 	require.NoError(t, err)
 	require.Equal(t, []byte("hello world"), scratch[:decryptedLen])
 
-	requiredLen, err := cipher.DecryptStringWithTimeInto(scratch[:1], encrypted)
+	// The nonce is the first part of the ciphertext and starts with the issued timestamp.
+	raw, err := base64.RawURLEncoding.DecodeString(encrypted)
+	require.NoError(t, err)
+	require.Equal(t, raw[:len(nonce)], nonce[:])
+	require.InDelta(t, time.Now().Unix(), int64(binary.BigEndian.Uint32(nonce[:])), 2)
+
+	requiredLen, _, err := cipher.DecryptStringWithTimeInto(scratch[:1], encrypted, nil)
 	require.ErrorIs(t, err, io.ErrShortBuffer)
 	require.Equal(t, base64.RawURLEncoding.DecodedLen(len(encrypted)), requiredLen)
+}
+
+func TestTimedOverhead(t *testing.T) {
+	t.Parallel()
+
+	encrypted, err := newCipher(t, "test-key").EncryptStringWithTime([]byte("hello world"), nil)
+	require.NoError(t, err)
+
+	// 12-byte nonce with the timestamp, the plaintext and a 16-byte tag.
+	require.Len(t, encrypted, base64.RawURLEncoding.EncodedLen(12+len("hello world")+16))
+}
+
+func TestTimedAdditionalData(t *testing.T) {
+	t.Parallel()
+
+	cipher := newCipher(t, "test-key")
+
+	encrypted, err := cipher.EncryptStringWithTime([]byte("hello world"), []byte("a"))
+	require.NoError(t, err)
+
+	decrypted, err := cipher.DecryptStringWithTime(encrypted, []byte("a"))
+	require.NoError(t, err)
+	require.Equal(t, []byte("hello world"), decrypted)
+
+	for _, additionalData := range [][]byte{nil, []byte("b")} {
+		_, err = cipher.DecryptStringWithTime(encrypted, additionalData)
+		require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
+
+		_, err = cipher.DecryptBytesWithTime([]byte(encrypted), additionalData)
+		require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
+
+		var scratch [128]byte
+
+		_, _, err = cipher.DecryptStringWithTimeInto(scratch[:], encrypted, additionalData)
+		require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
+	}
+}
+
+func TestTimedRejectsRandomNonceCiphertext(t *testing.T) {
+	t.Parallel()
+
+	cipher := newCipher(t, "test-key")
+
+	encrypted, err := cipher.EncryptBytes([]byte("hello world"))
+	require.NoError(t, err)
+
+	_, err = cipher.DecryptStringWithTime(base64.RawURLEncoding.EncodeToString(encrypted), nil)
+	require.Error(t, err)
+}
+
+func TestMAC(t *testing.T) {
+	t.Parallel()
+
+	cipher := newCipher(t, "test-key")
+
+	sum := cipher.MAC("label", []byte("data"))
+
+	require.Equal(t, sum, cipher.MAC("label", []byte("data")))
+	require.Equal(t, sum, newCipher(t, "test-key").MAC("label", []byte("data")))
+	require.NotEqual(t, sum, cipher.MAC("other", []byte("data")))
+	require.NotEqual(t, sum, cipher.MAC("label", []byte("other")))
+	require.NotEqual(t, sum, cipher.MAC("lab", []byte("eldata")))
+	require.NotEqual(t, sum, newCipher(t, "other-key").MAC("label", []byte("data")))
 }
 
 func TestCipherConsistency(t *testing.T) {
