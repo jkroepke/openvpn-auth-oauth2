@@ -192,9 +192,10 @@ func stateClientIdentifier(client connection.Client) state.ClientIdentifier {
 // The openvpn-auth-oauth2 plugin will send a client-pending-auth command to the OpenVPN management interface.
 func (c *Client) startClientAuth(ctx context.Context, logger *slog.Logger, client connection.Client) error {
 	clientIdentifier := state.ClientIdentifier{
-		CID:        client.CID,
-		KID:        client.KID,
-		CommonName: client.CommonName,
+		CID:               client.CID,
+		KID:               client.KID,
+		CommonName:        client.CommonName,
+		UsernameIsDefined: client.UsernameIsDefined,
 	}
 
 	if c.conf.OAuth2.Refresh.UseSessionID {
