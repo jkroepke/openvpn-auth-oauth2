@@ -1,0 +1,168 @@
+package oauth2_test
+
+import (
+	"context"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config/types"
+	oauth2types "github.com/jkroepke/openvpn-auth-oauth2/v2/internal/oauth2/types"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/state"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testsuite"
+	"github.com/stretchr/testify/require"
+)
+
+func denyModeTestConfig(denyMode config.OpenVPNDenyMode) config.Config {
+	conf := config.Defaults
+	conf.HTTP.Secret = testsuite.Secret
+	conf.HTTP.Check.IPAddr = false
+	conf.OAuth2.Endpoints = config.OAuth2Endpoints{}
+	conf.OAuth2.Scopes = []string{oauth2types.ScopeOpenID, oauth2types.ScopeProfile}
+	conf.OpenVPN.Bypass.CommonNames = make(types.RegexpSlice, 0)
+	conf.OpenVPN.AuthTokenUser = true
+	conf.OpenVPN.DenyMode = denyMode
+	conf.OAuth2.OpenVPNUsername = "token.claims." + testsuite.SubjectClaim
+
+	return conf
+}
+
+// TestDenyModeFailedSecondSignIn opens the sign-in link of a connected client
+// again and lets the second sign-in fail at the provider. With
+// openvpn.deny-mode=client-deny, the connected client is denied; with ignore,
+// nothing is sent to OpenVPN. See issue #1328.
+func TestDenyModeFailedSecondSignIn(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		denyMode config.OpenVPNDenyMode
+	}{
+		{name: "client-deny", denyMode: config.OpenVPNDenyModeClientDeny},
+		{name: "ignore", denyMode: config.OpenVPNDenyModeIgnore},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := denyModeTestConfig(tc.denyMode)
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			suite := testsuite.New(&conf)
+			suite.SetupMockEnvironment(ctx, t, nil)
+			suite.ExpectVersionAndReleaseHold(t)
+
+			httpClient := suite.GetHTTPClient()
+			httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			}
+
+			session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+				Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345",
+			})
+			require.NoError(t, err)
+
+			// First sign-in: the client is accepted.
+			resp, _, err := suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
+			require.NoError(t, err)
+			require.Equal(t, http.StatusFound, resp.StatusCode, suite.Logs())
+
+			httpClient.CheckRedirect = nil
+			errCh := make(chan error, 1)
+
+			go func() {
+				var err error
+
+				resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, resp.Header.Get("Location"), nil, http.NoBody) //nolint:bodyclose
+				errCh <- err
+			}()
+
+			suite.ExpectMessage(t, "client-auth 0 1\r\npush \"auth-token-user aWQx\"\r\nEND")
+			suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+			require.NoError(t, <-errCh)
+			require.Equal(t, http.StatusOK, resp.StatusCode, suite.Logs())
+
+			// Second sign-in with the same link; the provider answers with an error.
+			httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
+				return http.ErrUseLastResponse
+			}
+
+			resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
+			require.NoError(t, err)
+			require.Equal(t, http.StatusFound, resp.StatusCode, suite.Logs())
+
+			callbackURL := "/oauth2/callback?error=access_denied&state=" + session
+
+			go func() {
+				var err error
+
+				resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, callbackURL, nil, http.NoBody) //nolint:bodyclose
+				errCh <- err
+			}()
+
+			if tc.denyMode == config.OpenVPNDenyModeClientDeny {
+				suite.ExpectMessage(t, `client-deny 0 1 "client rejected"`)
+				suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
+			}
+
+			select {
+			case err := <-errCh:
+				require.NoError(t, err)
+			case <-time.After(2 * time.Second):
+				t.Fatalf("the failed second sign-in sent %q to OpenVPN. Logs:\n\n%s", suite.ReadLine(t), suite.Logs())
+			}
+
+			require.Equal(t, http.StatusInternalServerError, resp.StatusCode, suite.Logs())
+
+			if tc.denyMode == config.OpenVPNDenyModeIgnore {
+				require.Contains(t, suite.Logs(), "openvpn.deny-mode is ignore")
+			}
+		})
+	}
+}
+
+// TestDenyModeIgnoreIPAddrMismatch checks that a sign-in link opened from
+// another IP address does not deny the client with openvpn.deny-mode=ignore.
+func TestDenyModeIgnoreIPAddrMismatch(t *testing.T) {
+	t.Parallel()
+
+	conf := denyModeTestConfig(config.OpenVPNDenyModeIgnore)
+	conf.HTTP.Check.IPAddr = true
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	suite := testsuite.New(&conf)
+	suite.SetupMockEnvironment(ctx, t, nil)
+	suite.ExpectVersionAndReleaseHold(t)
+
+	session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+		Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "192.0.2.1", IPPort: "12345",
+	})
+	require.NoError(t, err)
+
+	var (
+		resp   *http.Response
+		reqErr error
+	)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		resp, _, reqErr = suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("the failed IP address check sent %q to OpenVPN. Logs:\n\n%s", suite.ReadLine(t), suite.Logs())
+	}
+
+	require.NoError(t, reqErr)
+	require.Equal(t, http.StatusForbidden, resp.StatusCode, suite.Logs())
+	require.Contains(t, suite.Logs(), "openvpn.deny-mode is ignore")
+}

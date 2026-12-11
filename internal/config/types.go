@@ -80,6 +80,7 @@ type OpenVPN struct {
 	OverrideUsername   bool               `json:"override-username"    yaml:"override-username"`
 	ReAuthentication   bool               `json:"reauthentication"     yaml:"reauthentication"`
 	AuthTokenUser      bool               `json:"auth-token-user"      yaml:"auth-token-user"`
+	DenyMode           OpenVPNDenyMode    `json:"deny-mode"            yaml:"deny-mode"`
 }
 
 type OpenVPNBypass struct {
@@ -223,6 +224,60 @@ func (s *OpenVPNConfigStrategy) UnmarshalText(text []byte) error {
 		*s = OpenVPNConfigStrategyUserSelector
 	default:
 		return fmt.Errorf("invalid value %s", strategy)
+	}
+
+	return nil
+}
+
+// OpenVPNDenyMode controls whether a failed sign-in in the browser denies the
+// OpenVPN client.
+type OpenVPNDenyMode int
+
+const (
+	// OpenVPNDenyModeClientDeny sends client-deny when a sign-in fails.
+	OpenVPNDenyModeClientDeny OpenVPNDenyMode = iota
+	// OpenVPNDenyModeIgnore sends nothing to OpenVPN when a sign-in fails.
+	// OpenVPN denies a client that is still pending after openvpn.auth-pending-timeout.
+	OpenVPNDenyModeIgnore
+)
+
+// String returns the string representation of the deny mode.
+//
+//goland:noinspection GoMixedReceiverTypes
+func (m OpenVPNDenyMode) String() string {
+	text, err := m.MarshalText()
+	if err != nil {
+		panic(err)
+	}
+
+	return string(text)
+}
+
+// MarshalText implements the [encoding.TextMarshaler] interface.
+//
+//goland:noinspection GoMixedReceiverTypes
+func (m OpenVPNDenyMode) MarshalText() ([]byte, error) {
+	switch m {
+	case OpenVPNDenyModeClientDeny:
+		return []byte("client-deny"), nil
+	case OpenVPNDenyModeIgnore:
+		return []byte("ignore"), nil
+	default:
+		return nil, fmt.Errorf("unknown deny-mode %d", m)
+	}
+}
+
+// UnmarshalText implements the [encoding.TextUnmarshaler] interface.
+//
+//goland:noinspection GoMixedReceiverTypes
+func (m *OpenVPNDenyMode) UnmarshalText(text []byte) error {
+	switch strings.ToLower(string(text)) {
+	case "client-deny":
+		*m = OpenVPNDenyModeClientDeny
+	case "ignore":
+		*m = OpenVPNDenyModeIgnore
+	default:
+		return fmt.Errorf("unknown deny-mode: %s", text)
 	}
 
 	return nil

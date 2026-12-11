@@ -76,6 +76,7 @@ var Defaults = Config{
 			SocketGroup: "",
 		},
 		CommandTimeout:   10 * time.Second,
+		DenyMode:         OpenVPNDenyModeClientDeny,
 		ReAuthentication: true,
 	},
 	OAuth2: OAuth2{

@@ -73,7 +73,7 @@ func (c *Client) OAuth2Start() http.Handler {
 				}
 
 				logger.LogAttrs(ctx, reason.LogLevel(), err.Error())
-				c.openvpn.DenyClient(ctx, logger, session.Client, reason)
+				c.denyOpenVPNClient(ctx, logger, session.Client, reason)
 				w.WriteHeader(reason.HTTPStatus())
 
 				return
@@ -750,7 +750,7 @@ func (c *Client) httpErrorHandler(
 	if err == nil {
 		logger = c.createSessionLogger(session)
 
-		c.openvpn.DenyClient(ctx, logger, session.Client, reason)
+		c.denyOpenVPNClient(ctx, logger, session.Client, reason)
 	} else {
 		logger.LogAttrs(ctx, slog.LevelDebug, "httpErrorHandler: "+err.Error())
 	}
@@ -769,8 +769,27 @@ func (c *Client) denyClient(
 	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, client state.ClientIdentifier,
 	reason deny.Reason, errorType, errorDesc string,
 ) {
-	c.openvpn.DenyClient(ctx, logger, client, reason)
+	c.denyOpenVPNClient(ctx, logger, client, reason)
 	c.writeHTTPErrorWithLevel(ctx, w, logger, reason.HTTPStatus(), reason.LogLevel(), errorType, errorDesc)
+}
+
+// denyOpenVPNClient denies the OpenVPN client after a failed sign-in in the
+// browser, unless openvpn.deny-mode is ignore. The state of a sign-in link
+// stays valid after the client was accepted, so a failed sign-in through an
+// old link would also deny a client that is already connected. With ignore,
+// OpenVPN denies a client that is still pending after
+// openvpn.auth-pending-timeout.
+func (c *Client) denyOpenVPNClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, reason deny.Reason) {
+	if c.conf.OpenVPN.DenyMode == config.OpenVPNDenyModeIgnore {
+		logger.LogAttrs(
+			ctx, slog.LevelInfo, fmt.Sprintf("sign-in failed; not denying OpenVPN client cid %d, kid %d because openvpn.deny-mode is ignore", client.CID, client.KID),
+			slog.String("deny_reason", reason.String()),
+		)
+
+		return
+	}
+
+	c.openvpn.DenyClient(ctx, logger, client, reason)
 }
 
 // writeHTTPError writes the configured access-denied page and logs a generated error ID.
