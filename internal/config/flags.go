@@ -144,6 +144,15 @@ func (c *Config) flagSetOpenVPN(flagSet *flag.FlagSet) {
 		c.OpenVPN.AuthPendingTimeout,
 		"How long OpenVPN server wait until user is authenticated",
 	)
+	flagSet.TextVar(
+		&c.OpenVPN.DenyMode,
+		"openvpn.deny-mode",
+		c.OpenVPN.DenyMode,
+		"What openvpn-auth-oauth2 does with the OpenVPN client when a sign-in in the browser fails. "+
+			"Possible values: client-deny, ignore. "+
+			"client-deny denies the client at once, but a failed sign-in through an old sign-in link also disconnects a client that is already connected. "+
+			"ignore leaves the client alone; OpenVPN denies a client that is still waiting after openvpn.auth-pending-timeout.",
+	)
 	flagSet.DurationVar(
 		&c.OpenVPN.CommandTimeout,
 		"openvpn.command-timeout",

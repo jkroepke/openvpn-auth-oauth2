@@ -57,7 +57,13 @@ Log the technical error. Browser error pages must show an opaque, log-correlated
 error ID. Deny clients only with a `deny.Reason` from `internal/deny`; it derives
 the `client-deny` text, HTTP status and log level, so never pass an error
 message to OpenVPN. `openvpn.Client.AcceptClient` only reports errors; its
-caller denies the client with `deny.ReasonOf(err, deny.AcceptFailed)`. Never classify errors by matching message strings; if upstream provides
+caller denies the client with `deny.ReasonOf(err, deny.AcceptFailed)`.
+In `internal/oauth2`, deny through `denyClient` or `denyOpenVPNClient`, never
+`c.openvpn.DenyClient` directly: they honor `openvpn.deny-mode=ignore`. A
+sign-in link stays valid for `openvpn.auth-pending-timeout` after the client
+was accepted, so a failed second sign-in through it would otherwise disconnect
+a connected client
+([issue #1328](https://github.com/jkroepke/openvpn-auth-oauth2/issues/1328)). Never classify errors by matching message strings; if upstream provides
 no structured distinction, keep the generic classification. See
 [issue #1121](https://github.com/jkroepke/openvpn-auth-oauth2/issues/1121).
 

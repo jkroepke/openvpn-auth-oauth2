@@ -243,3 +243,38 @@ func extractJSONValue(t *testing.T, body string, path ...string) string {
 
 	return string(encodedValue)
 }
+
+func TestOpenVPNDenyModeText(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		value    string
+		expected config.OpenVPNDenyMode
+	}{
+		{value: "client-deny", expected: config.OpenVPNDenyModeClientDeny},
+		{value: "ignore", expected: config.OpenVPNDenyModeIgnore},
+		{value: "IGNORE", expected: config.OpenVPNDenyModeIgnore},
+	} {
+		t.Run(tc.value, func(t *testing.T) {
+			t.Parallel()
+
+			var actual config.OpenVPNDenyMode
+
+			require.NoError(t, actual.UnmarshalText([]byte(tc.value)))
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+
+	var mode config.OpenVPNDenyMode
+
+	require.Error(t, mode.UnmarshalText([]byte("")))
+	require.Error(t, mode.UnmarshalText([]byte("deny")))
+
+	assert.Equal(t, "client-deny", config.OpenVPNDenyModeClientDeny.String())
+	assert.Equal(t, "ignore", config.OpenVPNDenyModeIgnore.String())
+	assert.Equal(t, config.OpenVPNDenyModeClientDeny, config.Defaults.OpenVPN.DenyMode)
+
+	_, err := config.OpenVPNDenyMode(-1).MarshalText()
+	require.Error(t, err)
+	assert.Panics(t, func() { _ = config.OpenVPNDenyMode(-1).String() })
+}
