@@ -144,16 +144,29 @@ func DeriveKey(key string) (*[32]byte, error) {
 
 // EncryptBytes encrypts and authenticates data using AES-256-GCM.
 func (c *Cipher) EncryptBytes(plainText []byte) ([]byte, error) {
-	return c.encryptBytesInto(nil, plainText)
+	return c.encryptBytesInto(nil, plainText, nil)
 }
 
 // DecryptBytes decrypts data encrypted with EncryptBytes.
 func (c *Cipher) DecryptBytes(encryptedData []byte) ([]byte, error) {
+	return c.DecryptBytesWithAdditionalData(encryptedData, nil)
+}
+
+// EncryptBytesWithAdditionalData encrypts and authenticates data using
+// AES-256-GCM. The additional data is authenticated but not part of the
+// result; decryption needs the same value.
+func (c *Cipher) EncryptBytesWithAdditionalData(plainText, additionalData []byte) ([]byte, error) {
+	return c.encryptBytesInto(nil, plainText, additionalData)
+}
+
+// DecryptBytesWithAdditionalData decrypts data encrypted with
+// EncryptBytesWithAdditionalData and the same additional data.
+func (c *Cipher) DecryptBytesWithAdditionalData(encryptedData, additionalData []byte) ([]byte, error) {
 	if len(encryptedData) < c.aead.Overhead() {
 		return nil, ErrCipherTextBlockSize
 	}
 
-	return c.decryptBytesInto(nil, encryptedData)
+	return c.decryptBytesInto(nil, encryptedData, additionalData)
 }
 
 // MAC returns the HMAC-SHA256 of data under a key derived from the encryption
@@ -346,7 +359,7 @@ func encodeRawURLBase64String(src []byte) string {
 }
 
 // encryptBytesInto encrypts plainText into dst, allocating only when its capacity is insufficient.
-func (c *Cipher) encryptBytesInto(dst, plainText []byte) ([]byte, error) {
+func (c *Cipher) encryptBytesInto(dst, plainText, additionalData []byte) ([]byte, error) {
 	resultSize := len(plainText) + c.aead.Overhead()
 
 	if cap(dst) < resultSize {
@@ -356,13 +369,13 @@ func (c *Cipher) encryptBytesInto(dst, plainText []byte) ([]byte, error) {
 	}
 
 	// #nosec G407 -- NewGCMWithRandomNonce generates a random nonce internally.
-	return c.aead.Seal(dst, nil, plainText, nil), nil
+	return c.aead.Seal(dst, nil, plainText, additionalData), nil
 }
 
 // decryptBytesInto authenticates encryptedData and decrypts it into dst.
 // Callers must reject ciphertext shorter than the nonce and authentication tag.
-func (c *Cipher) decryptBytesInto(dst, encryptedData []byte) ([]byte, error) {
-	plainText, err := c.aead.Open(dst, nil, encryptedData, nil)
+func (c *Cipher) decryptBytesInto(dst, encryptedData, additionalData []byte) ([]byte, error) {
+	plainText, err := c.aead.Open(dst, nil, encryptedData, additionalData)
 	if err != nil {
 		return nil, ErrAuthenticationFailed
 	}
