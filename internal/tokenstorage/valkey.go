@@ -35,7 +35,7 @@ type Valkey struct {
 // rediss:// are accepted as well. Add ?master_set=<name> to connect through
 // Sentinel and &addr=<host:port> for each further address.
 func NewValkey(encryptionKey string, expires time.Duration, serverURL, keyPrefix string) (*Valkey, error) {
-	tokenCodec, err := newCodec(encryptionKey)
+	tokenCodec, err := newCodec(encryptionKey, expires)
 	if err != nil {
 		return nil, err
 	}
