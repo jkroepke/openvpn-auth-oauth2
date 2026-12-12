@@ -23,6 +23,9 @@ To keep them across restarts or share them between OpenVPN servers, see
 If a non-interactive login attempt with the refresh token fails against the OIDC provider,
 the system reverts to an interactive login process.
 
+`oauth2.refresh.expires` sets how long the stored token stays usable. It must be at least `5m`; openvpn-auth-oauth2
+refuses to start with a shorter value.
+
 References:
 
 - https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow#refresh-the-access-token
