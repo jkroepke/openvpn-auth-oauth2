@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,7 +56,8 @@ func TestNewTokenStorage(t *testing.T) {
 
 		require.IsType(t, &tokenstorage.Valkey{}, storage)
 		require.NoError(t, storage.Set(context.Background(), "client", "token"))
-		assert.True(t, server.Exists("openvpn-auth-oauth2:refresh:client"))
+		require.Len(t, server.Keys(), 1)
+		assert.True(t, strings.HasPrefix(server.Keys()[0], "openvpn-auth-oauth2:refresh:"))
 	})
 
 	t.Run("valkey unreachable", func(t *testing.T) {

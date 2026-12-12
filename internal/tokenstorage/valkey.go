@@ -165,9 +165,10 @@ func (s *Valkey) do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResu
 	return s.client.Do(ctx, cmd)
 }
 
-// key returns the server key of client.
+// key returns the server key of client. The client identifier is hashed,
+// because it is an OpenVPN session ID or client ID.
 func (s *Valkey) key(client string) string {
-	return s.keyPrefix + client
+	return s.keyPrefix + s.codec.hashKey(client)
 }
 
 // readError maps a missing key to ErrNotExists.
