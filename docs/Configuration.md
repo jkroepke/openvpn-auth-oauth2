@@ -151,6 +151,12 @@ Usage of openvpn-auth-oauth2:
         TTL of stored oauth2 token. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_EXPIRES) (default 8h0m0s)
   --oauth2.refresh.secret value
         Required, if oauth2.refresh.enabled=true. Random generated secret for token encryption. Must be 16, 24 or 32 characters. If argument starts with file:// it reads the secret from a file. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_SECRET)
+  --oauth2.refresh.storage.type string
+        Where the encrypted refresh tokens are stored. Possible values: memory, valkey. memory keeps them in the process and loses them on restart. valkey stores them on a Valkey or Redis server, so they survive restarts and can be shared between instances. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_STORAGE_TYPE) (default "memory")
+  --oauth2.refresh.storage.valkey.key-prefix string
+        Prefix of all keys on the Valkey server. Instances that share refresh tokens need the same prefix and oauth2.refresh.secret. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_STORAGE_VALKEY_KEY_PREFIX) (default "openvpn-auth-oauth2:")
+  --oauth2.refresh.storage.valkey.url value
+        Required, if oauth2.refresh.storage.type=valkey. URL of the Valkey or Redis server, e.g. valkeys://user:password@valkey:6379/0. Add ?master_set=<name> to connect through Sentinel. If argument starts with file:// it reads the URL from a file. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_STORAGE_VALKEY_URL)
   --oauth2.refresh.use-session-id
         If true, openvpn-auth-oauth2 will use the session_id to refresh sessions on initial auth. Requires 'auth-token-gen [lifetime] external-auth' on OpenVPN server. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_USE_SESSION_ID)
   --oauth2.refresh.validate-user
@@ -239,6 +245,7 @@ The following parameter supports sensitive data from the file:
 * openvpn.password
 * oauth2.client.secret
 * oauth2.refresh.secret
+* oauth2.refresh.storage.valkey.url
 * ssf.poll.token
 
 To read the sensitive data from the file, use the `file://` prefix, e.g. `file://path/to/secret.txt`.

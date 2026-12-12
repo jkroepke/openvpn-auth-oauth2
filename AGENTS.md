@@ -75,11 +75,17 @@ Do not try to enable it at runtime with `GODEBUG`, `//go:debug`, or `t.Setenv`.
 
 ## Encrypted-state format migrations
 
-Only client-held OAuth state and profile-selector ciphertext can cross an
-executable upgrade, and they remain active for at most five minutes. Refresh-token
-ciphertext is process-local, is lost on restart, and survives only in-process
-configuration reloads. Do not add refresh-token migration or background
-re-encryption solely for a format change.
+Client-held OAuth state and profile-selector ciphertext can cross an
+executable upgrade, and they remain active for at most five minutes. With
+`oauth2.refresh.storage.type=memory` (the default), refresh-token ciphertext is
+process-local, is lost on restart, and survives only in-process configuration
+reloads. With `valkey`, it survives restarts and upgrades until
+`oauth2.refresh.expires`, and instances of different versions may share it
+during a rolling update. The refresh-token format version is part of the GCM
+additional data (`additionalDataLabel` in `internal/tokenstorage/codec.go`):
+bump it on every format change. A value of another version then fails to
+decrypt, and the client logs in interactively once. Do not add refresh-token
+migration or background re-encryption solely for a format change.
 
 `state.Decrypt` returns the OIDC nonce of the login in `state.State.Nonce`; the
 callback and the stored refresh token use it. The nonce is not stored in the
@@ -106,6 +112,20 @@ temporarily read legacy ciphertext while writing the new version. Legacy reads
 are needed only until five minutes after the last old instance stops issuing
 ciphertext. For rolling deployments, stage the switch because old instances
 cannot read the new format.
+
+## Refresh token storage
+
+`internal/tokenstorage` has two backends behind `tokenstorage.Storage`:
+`InMemory` (default) and `Valkey` (Valkey or Redis 6.2+, `valkey-go`, pure Go
+because the daemon is built with `CGO_ENABLED=0`). Both encrypt through the
+shared `codec`: the storage key is GCM additional data, so a value only
+decrypts under its own key, and the expiry is inside the ciphertext, so a
+changed server TTL can't extend it. The Valkey backend also hashes its keys
+(`codec.hashKey`), so the server never sees session IDs. A storage error must
+fail closed to an interactive login; never fall back to a local copy, it would
+resurrect tokens that a revocation deleted. The Valkey backend requires
+`oauth2.refresh.use-session-id`, because client IDs repeat across restarts and
+servers. Unit tests use `miniredis`.
 
 ## Session registry
 
