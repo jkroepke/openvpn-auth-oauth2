@@ -22,8 +22,8 @@ func TestNewTokenStorage(t *testing.T) {
 		conf.OAuth2.Refresh.Enabled = true
 		conf.OAuth2.Refresh.Secret = testsuite.Secret
 		conf.OAuth2.Refresh.Expires = time.Hour
-		conf.OAuth2.Refresh.Storage.Type = storageType
-		conf.OAuth2.Refresh.Storage.Valkey.URL = types.Secret("redis://" + serverURL)
+		conf.Storage.Type = storageType
+		conf.Storage.Valkey.URL = types.Secret("redis://" + serverURL)
 
 		return &conf
 	}
@@ -33,7 +33,7 @@ func TestNewTokenStorage(t *testing.T) {
 
 		dataMap := tokenstorage.DataMap{}
 
-		storage, err := newTokenStorage(newConfig(config.RefreshStorageMemory, ""), dataMap)
+		storage, err := newTokenStorage(newConfig(config.StorageTypeMemory, ""), dataMap)
 		require.NoError(t, err)
 
 		t.Cleanup(func() { require.NoError(t, storage.Close()) })
@@ -48,14 +48,14 @@ func TestNewTokenStorage(t *testing.T) {
 
 		server := miniredis.RunT(t)
 
-		storage, err := newTokenStorage(newConfig(config.RefreshStorageValkey, server.Addr()), tokenstorage.DataMap{})
+		storage, err := newTokenStorage(newConfig(config.StorageTypeValkey, server.Addr()), tokenstorage.DataMap{})
 		require.NoError(t, err)
 
 		t.Cleanup(func() { require.NoError(t, storage.Close()) })
 
 		require.IsType(t, &tokenstorage.Valkey{}, storage)
 		require.NoError(t, storage.Set(context.Background(), "client", "token"))
-		assert.True(t, server.Exists("openvpn-auth-oauth2:client"))
+		assert.True(t, server.Exists("openvpn-auth-oauth2:refresh:client"))
 	})
 
 	t.Run("valkey unreachable", func(t *testing.T) {
@@ -65,7 +65,7 @@ func TestNewTokenStorage(t *testing.T) {
 		addr := server.Addr()
 		server.Close()
 
-		_, err := newTokenStorage(newConfig(config.RefreshStorageValkey, addr), tokenstorage.DataMap{})
+		_, err := newTokenStorage(newConfig(config.StorageTypeValkey, addr), tokenstorage.DataMap{})
 		require.Error(t, err)
 	})
 }
