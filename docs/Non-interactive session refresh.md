@@ -15,7 +15,8 @@ during the initial connection and stores it.
 
 The refresh tokens are stored in an in-memory key-value store and
 [encrypted](Security%20considerations#encryption-of-sensitive-data).
-Each token is tied to either the OpenVPN client ID or OpenVPN session ID.
+Each token is tied to either the OpenVPN client ID or OpenVPN session ID
+(only the session ID with the [Valkey storage](#valkey-storage)).
 To keep them across restarts or share them between OpenVPN servers, see
 [Refresh token storage](#refresh-token-storage).
 
@@ -138,12 +139,16 @@ oauth2:
 
 `oauth2.refresh.storage.valkey.url` has the form `valkey[s]://[[user]:password@]host[:port][/db]`.
 `valkeys://` connects with TLS and verifies the server certificate against the system trust store.
+Don't add `?skip_verify`, it turns the verification off.
 To connect through Sentinel, use the Sentinel addresses and add `?master_set=<name>`, with `&addr=<host:port>` for
-each further Sentinel. `redis://`, `rediss://` and `unix://` URLs work as well.
+each further Sentinel. The credentials and TLS of the URL apply to the Sentinels and to the master. With TLS, each
+certificate must match the address that is dialed: the Sentinel address from the URL, or the master address that
+Sentinel returns. `redis://`, `rediss://` and `unix://` URLs work as well.
 The URL may contain a password. Like other secrets, it can be read from a file with the `file://` prefix.
 
 openvpn-auth-oauth2 connects to the server at startup and on every configuration reload, and stops if the server is unreachable.
-Later, if a request to the server fails or takes longer than 5 seconds, the client falls back to an interactive login.
+A configuration reload with an invalid URL is rejected and the running configuration stays active.
+Later, if a request to the server fails or takes longer than 2 seconds, the client falls back to an interactive login.
 openvpn-auth-oauth2 never keeps a local copy of a stored token.
 
 ### Trust model
