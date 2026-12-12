@@ -164,3 +164,60 @@ func TestNewValkeyInvalidURL(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "secret")
 }
+
+func TestValkeyUnavailableFailsFast(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	storage, server := newValkey(t, time.Hour)
+
+	server.Close()
+
+	start := time.Now()
+	_, err := storage.Get(ctx, "client")
+	require.Error(t, err)
+	assert.Less(t, time.Since(start), time.Second, "a read must not be retried until the timeout")
+}
+
+func TestParseValkeyURL(t *testing.T) {
+	t.Parallel()
+
+	t.Run("standalone", func(t *testing.T) {
+		t.Parallel()
+
+		option, err := tokenstorage.ParseValkeyURL("valkeys://user:secret@valkey.example.com:6379/2")
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"valkey.example.com:6379"}, option.InitAddress)
+		assert.Equal(t, 2, option.SelectDB)
+		assert.Equal(t, "valkey.example.com", option.TLSConfig.ServerName)
+		assert.True(t, option.DisableCache)
+		assert.True(t, option.DisableRetry)
+		assert.Empty(t, option.Sentinel.MasterSet)
+	})
+
+	t.Run("sentinel gets tls and credentials", func(t *testing.T) {
+		t.Parallel()
+
+		option, err := tokenstorage.ParseValkeyURL(
+			"valkeys://user:secret@sentinel-0.example.com:26379?master_set=main&addr=sentinel-1.example.com:26379",
+		)
+		require.NoError(t, err)
+
+		assert.Equal(t, []string{"sentinel-0.example.com:26379", "sentinel-1.example.com:26379"}, option.InitAddress)
+		assert.Equal(t, "main", option.Sentinel.MasterSet)
+		assert.Equal(t, "user", option.Sentinel.Username)
+		assert.Equal(t, "secret", option.Sentinel.Password)
+		require.NotNil(t, option.Sentinel.TLSConfig)
+		assert.Empty(t, option.Sentinel.TLSConfig.ServerName, "each sentinel is verified against its own address")
+		assert.Empty(t, option.TLSConfig.ServerName, "the master is verified against the address sentinel returns")
+	})
+
+	t.Run("invalid url hides the password", func(t *testing.T) {
+		t.Parallel()
+
+		_, err := tokenstorage.ParseValkeyURL("http://user:secret@localhost")
+		require.ErrorIs(t, err, tokenstorage.ErrInvalidValkeyURL)
+		assert.NotContains(t, err.Error(), "secret")
+	})
+}
