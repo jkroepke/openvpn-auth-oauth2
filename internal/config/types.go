@@ -134,11 +134,26 @@ type OAuth2Validate struct {
 }
 
 type OAuth2Refresh struct {
-	Secret       types.Secret  `json:"secret"         yaml:"secret"`
-	Expires      time.Duration `json:"expires"        yaml:"expires"`
-	Enabled      bool          `json:"enabled"        yaml:"enabled"`
-	UseSessionID bool          `json:"use-session-id" yaml:"use-session-id"`
-	ValidateUser bool          `json:"validate-user"  yaml:"validate-user"`
+	Storage      OAuth2RefreshStorage `json:"storage"        yaml:"storage"`
+	Secret       types.Secret         `json:"secret"         yaml:"secret"`
+	Expires      time.Duration        `json:"expires"        yaml:"expires"`
+	Enabled      bool                 `json:"enabled"        yaml:"enabled"`
+	UseSessionID bool                 `json:"use-session-id" yaml:"use-session-id"`
+	ValidateUser bool                 `json:"validate-user"  yaml:"validate-user"`
+}
+
+// OAuth2RefreshStorage selects where the encrypted refresh state is stored.
+type OAuth2RefreshStorage struct {
+	Type   string                     `json:"type"   yaml:"type"`
+	Valkey OAuth2RefreshStorageValkey `json:"valkey" yaml:"valkey"`
+}
+
+// OAuth2RefreshStorageValkey configures the Valkey or Redis server that
+// stores the refresh state with oauth2.refresh.storage.type=valkey.
+type OAuth2RefreshStorageValkey struct {
+	// URL may contain credentials, so it is a secret.
+	URL       types.Secret `json:"url"        yaml:"url"`
+	KeyPrefix string       `json:"key-prefix" yaml:"key-prefix"`
 }
 
 type OpenVPNPassthrough struct {

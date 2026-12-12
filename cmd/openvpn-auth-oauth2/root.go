@@ -104,7 +104,7 @@ func run(
 		slog.String("config", conf.String()),
 	)
 
-	tokenStorage, err := tokenstorage.NewInMemory(conf.OAuth2.Refresh.Secret.String(), conf.OAuth2.Refresh.Expires)
+	tokenStorage, err := newTokenStorage(conf, tokenDataStorage)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "error creating token storage", slog.Any("err", err))
 
@@ -116,15 +116,6 @@ func run(
 			logger.LogAttrs(ctx, slog.LevelError, "error closing token storage", slog.Any("err", err))
 		}
 	}()
-
-	if err := tokenStorage.SetStorage(tokenDataStorage); err != nil {
-		logger.LogAttrs(
-			ctx, slog.LevelError, "error setting token storage",
-			slog.Any("err", err),
-		)
-
-		return ReturnCodeError, loadedConfig{}
-	}
 
 	appRuntime, err := daemon.New(ctx, logger, conf, tokenStorage, sessions, reload)
 	if err != nil {
@@ -145,6 +136,38 @@ func run(
 	)
 
 	return handleSignalsAndShutdown(ctx, termCh, logger, appRuntime, loadConfig)
+}
+
+// newTokenStorage creates the refresh token storage of conf. The in-memory
+// storage keeps its entries in tokenDataStorage, so they survive a
+// configuration reload.
+func newTokenStorage(conf *config.Config, tokenDataStorage tokenstorage.DataMap) (tokenstorage.Storage, error) {
+	refresh := conf.OAuth2.Refresh
+
+	if refresh.Enabled && refresh.Storage.Type == config.RefreshStorageValkey {
+		storage, err := tokenstorage.NewValkey(
+			refresh.Secret.String(), refresh.Expires,
+			refresh.Storage.Valkey.URL.String(), refresh.Storage.Valkey.KeyPrefix,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("create valkey token storage: %w", err)
+		}
+
+		return storage, nil
+	}
+
+	storage, err := tokenstorage.NewInMemory(refresh.Secret.String(), refresh.Expires)
+	if err != nil {
+		return nil, fmt.Errorf("create in-memory token storage: %w", err)
+	}
+
+	if err = storage.SetStorage(tokenDataStorage); err != nil {
+		_ = storage.Close()
+
+		return nil, fmt.Errorf("set token storage: %w", err)
+	}
+
+	return storage, nil
 }
 
 func printVersion(writer io.Writer) {

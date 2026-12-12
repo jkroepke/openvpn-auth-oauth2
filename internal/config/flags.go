@@ -386,6 +386,27 @@ func (c *Config) flagSetOAuth2(flagSet *flag.FlagSet) {
 		"If true, openvpn-auth-oauth2 will validate the user against the OIDC provider on each refresh. "+
 			"Usefully, if API limits are exceeded or OIDC provider can't deliver an refresh token.",
 	)
+	flagSet.StringVar(
+		&c.OAuth2.Refresh.Storage.Type,
+		"oauth2.refresh.storage.type",
+		c.OAuth2.Refresh.Storage.Type,
+		"Where the encrypted refresh tokens are stored. Possible values: memory, valkey. "+
+			"memory keeps them in the process and loses them on restart. "+
+			"valkey stores them on a Valkey or Redis server, so they survive restarts and can be shared between instances.",
+	)
+	flagSet.Var(
+		newSecretFlagValue(&c.OAuth2.Refresh.Storage.Valkey.URL),
+		"oauth2.refresh.storage.valkey.url",
+		"Required, if oauth2.refresh.storage.type=valkey. URL of the Valkey or Redis server, "+
+			"e.g. valkeys://user:password@valkey:6379/0. Add ?master_set=<name> to connect through Sentinel. "+
+			"If argument starts with file:// it reads the URL from a file.",
+	)
+	flagSet.StringVar(
+		&c.OAuth2.Refresh.Storage.Valkey.KeyPrefix,
+		"oauth2.refresh.storage.valkey.key-prefix",
+		c.OAuth2.Refresh.Storage.Valkey.KeyPrefix,
+		"Prefix of all keys on the Valkey server. Instances that share refresh tokens need the same prefix and oauth2.refresh.secret.",
+	)
 	flagSet.TextVar(
 		&c.OAuth2.Validate.Groups,
 		"oauth2.validate.groups",

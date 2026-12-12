@@ -164,6 +164,10 @@ func validateOAuth2Config(conf *Config) error {
 		if err := validateEncryptionSecret(conf.OAuth2.Refresh.Secret); err != nil {
 			return fmt.Errorf("oauth2.refresh.secret %w", err)
 		}
+
+		if err := validateRefreshStorage(conf.OAuth2.Refresh); err != nil {
+			return err
+		}
 	}
 
 	if conf.OpenVPN.ClientConfig.Enabled {
@@ -186,6 +190,30 @@ func validateOAuth2Config(conf *Config) error {
 	}
 
 	return nil
+}
+
+func validateRefreshStorage(refresh OAuth2Refresh) error {
+	storage := refresh.Storage
+
+	switch storage.Type {
+	case "", RefreshStorageMemory:
+		return nil
+	case RefreshStorageValkey:
+		if storage.Valkey.URL == "" {
+			return errors.New("oauth2.refresh.storage.valkey.url is required when oauth2.refresh.storage.type is valkey")
+		}
+
+		// OpenVPN client IDs start again at 0 after a restart and repeat
+		// between servers, so they must never become keys of a shared storage.
+		if !refresh.UseSessionID {
+			return errors.New("oauth2.refresh.use-session-id is required when oauth2.refresh.storage.type is valkey")
+		}
+
+		return nil
+	default:
+		return fmt.Errorf("oauth2.refresh.storage.type: invalid value %q, possible values: %s, %s",
+			storage.Type, RefreshStorageMemory, RefreshStorageValkey)
+	}
 }
 
 func validateURL(uri types.URL) error {

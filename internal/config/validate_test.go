@@ -179,6 +179,79 @@ func TestValidate(t *testing.T) {
 			"openvpn.addr: invalid URL. only tcp://addr or unix://addr scheme supported",
 		},
 		{
+			"valkey refresh storage without url",
+			config.Config{
+				HTTP: config.HTTP{
+					BaseURL:  types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Secret:   testsuite.Secret,
+					Template: config.Defaults.HTTP.Template,
+				},
+				OAuth2: config.OAuth2{
+					Client: config.OAuth2Client{ID: "ID", Secret: testsuite.Secret},
+					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Refresh: config.OAuth2Refresh{
+						Enabled:      true,
+						Secret:       testsuite.Secret,
+						Storage:      config.OAuth2RefreshStorage{Type: "valkey"},
+						UseSessionID: true,
+					},
+				},
+				OpenVPN: config.OpenVPN{
+					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+				},
+			},
+			"oauth2.refresh.storage.valkey.url is required when oauth2.refresh.storage.type is valkey",
+		},
+		{
+			"valkey refresh storage without session id",
+			config.Config{
+				HTTP: config.HTTP{
+					BaseURL:  types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Secret:   testsuite.Secret,
+					Template: config.Defaults.HTTP.Template,
+				},
+				OAuth2: config.OAuth2{
+					Client: config.OAuth2Client{ID: "ID", Secret: testsuite.Secret},
+					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Refresh: config.OAuth2Refresh{
+						Enabled: true,
+						Secret:  testsuite.Secret,
+						Storage: config.OAuth2RefreshStorage{
+							Type:   "valkey",
+							Valkey: config.OAuth2RefreshStorageValkey{URL: "valkey://localhost"},
+						},
+					},
+				},
+				OpenVPN: config.OpenVPN{
+					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+				},
+			},
+			"oauth2.refresh.use-session-id is required when oauth2.refresh.storage.type is valkey",
+		},
+		{
+			"invalid refresh storage type",
+			config.Config{
+				HTTP: config.HTTP{
+					BaseURL:  types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Secret:   testsuite.Secret,
+					Template: config.Defaults.HTTP.Template,
+				},
+				OAuth2: config.OAuth2{
+					Client: config.OAuth2Client{ID: "ID", Secret: testsuite.Secret},
+					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Refresh: config.OAuth2Refresh{
+						Enabled: true,
+						Secret:  testsuite.Secret,
+						Storage: config.OAuth2RefreshStorage{Type: "redis"},
+					},
+				},
+				OpenVPN: config.OpenVPN{
+					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+				},
+			},
+			"oauth2.refresh.storage.type: invalid value \"redis\", possible values: memory, valkey",
+		},
+		{
 			"invalid oauth2 refresh secret length",
 			config.Config{
 				HTTP: config.HTTP{

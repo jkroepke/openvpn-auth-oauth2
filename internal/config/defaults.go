@@ -18,6 +18,11 @@ const (
 	SchemeHTTPS = "https"
 	SchemeTCP   = "tcp"
 	SchemeUNIX  = "unix"
+
+	// RefreshStorageMemory keeps refresh tokens in the process.
+	RefreshStorageMemory = "memory"
+	// RefreshStorageValkey keeps refresh tokens on a Valkey or Redis server.
+	RefreshStorageValkey = "valkey"
 )
 
 //nolint:gochecknoglobals
@@ -97,6 +102,12 @@ var Defaults = Config{
 		Refresh: OAuth2Refresh{
 			Expires:      time.Hour * 8,
 			ValidateUser: true,
+			Storage: OAuth2RefreshStorage{
+				Type: RefreshStorageMemory,
+				Valkey: OAuth2RefreshStorageValkey{
+					KeyPrefix: "openvpn-auth-oauth2:",
+				},
+			},
 		},
 		Scopes: make([]string, 0),
 		Validate: OAuth2Validate{
