@@ -13,6 +13,10 @@ import (
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/tokenstorage"
 )
 
+// minRefreshExpires is the shortest accepted oauth2.refresh.expires. A shorter
+// lifetime expires refresh state before most reconnects or renegotiations.
+const minRefreshExpires = 5 * time.Minute
+
 // Validate validates the config.
 func Validate(mode int, conf *Config) error {
 	if err := validateOAuth2Config(conf); err != nil {
@@ -166,6 +170,10 @@ func validateOAuth2Config(conf *Config) error {
 			return fmt.Errorf("oauth2.refresh.secret %w", err)
 		}
 
+		if conf.OAuth2.Refresh.Expires < minRefreshExpires {
+			return fmt.Errorf("oauth2.refresh.expires must be at least %s", minRefreshExpires)
+		}
+
 		if err := validateRefreshStorage(conf.OAuth2.Refresh); err != nil {
 			return err
 		}
@@ -208,11 +216,6 @@ func validateRefreshStorage(refresh OAuth2Refresh) error {
 		// the running configuration instead of stopping the daemon.
 		if _, err := tokenstorage.ParseValkeyURL(storage.Valkey.URL.String()); err != nil {
 			return fmt.Errorf("oauth2.refresh.storage.valkey.url: %w", err)
-		}
-
-		// SET with a TTL below 1ms fails on the server.
-		if refresh.Expires < time.Millisecond {
-			return errors.New("oauth2.refresh.expires must be at least 1ms when oauth2.refresh.storage.type is valkey")
 		}
 
 		// OpenVPN client IDs start again at 0 after a restart and repeat

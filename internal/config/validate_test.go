@@ -194,6 +194,7 @@ func TestValidate(t *testing.T) {
 						Secret:       testsuite.Secret,
 						Storage:      config.OAuth2RefreshStorage{Type: "valkey"},
 						UseSessionID: true,
+						Expires:      time.Hour,
 					},
 				},
 				OpenVPN: config.OpenVPN{
@@ -242,6 +243,7 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 					Refresh: config.OAuth2Refresh{
 						Enabled: true,
+						Expires: time.Hour,
 						Secret:  testsuite.Secret,
 						Storage: config.OAuth2RefreshStorage{Type: "redis"},
 					},
@@ -281,7 +283,7 @@ func TestValidate(t *testing.T) {
 			"oauth2.refresh.storage.valkey.url: invalid valkey url",
 		},
 		{
-			"valkey refresh storage without expiry",
+			"refresh expiry below 5m",
 			config.Config{
 				HTTP: config.HTTP{
 					BaseURL:  types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
@@ -306,7 +308,7 @@ func TestValidate(t *testing.T) {
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
 			},
-			"oauth2.refresh.expires must be at least 1ms when oauth2.refresh.storage.type is valkey",
+			"oauth2.refresh.expires must be at least 5m0s",
 		},
 		{
 			"valid valkey refresh storage",
@@ -349,6 +351,7 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 					Refresh: config.OAuth2Refresh{
 						Enabled: true,
+						Expires: time.Hour,
 					},
 				},
 				OpenVPN: config.OpenVPN{
@@ -402,6 +405,7 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 					Refresh: config.OAuth2Refresh{
 						Enabled: true,
+						Expires: time.Hour,
 						Secret:  testsuite.Secret,
 					},
 					Endpoints: config.OAuth2Endpoints{
@@ -427,6 +431,7 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 					Refresh: config.OAuth2Refresh{
 						Enabled: true,
+						Expires: time.Hour,
 						Secret:  testsuite.Secret,
 					},
 					UserInfo: true,
