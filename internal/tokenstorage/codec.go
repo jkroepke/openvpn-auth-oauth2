@@ -13,7 +13,7 @@ import (
 // the same key and binds it to the key it is stored under. It carries the
 // format version: a value of another version fails authentication. A shared
 // storage keeps values across upgrades, so bump it on every format change.
-const additionalDataLabel = "openvpn-auth-oauth2/tokenstorage/v1\x00"
+const additionalDataLabel = "openvpn-auth-oauth2/tokenstorage/v2\x00"
 
 // expirySize is the length of the expiration time at the start of the plaintext.
 const expirySize = 8
