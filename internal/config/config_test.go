@@ -101,11 +101,6 @@ oauth2:
         secret: "1jd93h5b6s82lf03jh5b2hf9"
         use-session-id: true
         validate-user: true
-        storage:
-            type: valkey
-            valkey:
-                url: "valkeys://user:password@valkey:6379/0"
-                key-prefix: "vpn1:"
     openvpn-username: "token.claims.sub"
 openvpn:
     addr: "unix:///run/openvpn/server2.sock"
@@ -155,6 +150,11 @@ ssf:
     user-level-revocation: false
     subject:
         allow-email: true
+storage:
+    type: valkey
+    valkey:
+        url: "valkeys://user:password@valkey:6379/0"
+        key-prefix: "vpn1:"
 `,
 			config.Config{
 				Debug: config.Debug{
@@ -264,17 +264,17 @@ ssf:
 						Secret:       "1jd93h5b6s82lf03jh5b2hf9",
 						UseSessionID: true,
 						ValidateUser: true,
-						Storage: config.OAuth2RefreshStorage{
-							Type: config.RefreshStorageValkey,
-							Valkey: config.OAuth2RefreshStorageValkey{
-								URL:       "valkeys://user:password@valkey:6379/0",
-								KeyPrefix: "vpn1:",
-							},
-						},
 					},
 					Validate: config.OAuth2Validate{
 						Expression: "openvpn.commonName == token.claims.preferred_username",
 						Groups:     []string{"test", "test2"},
+					},
+				},
+				Storage: config.Storage{
+					Type: config.StorageTypeValkey,
+					Valkey: config.StorageValkey{
+						URL:       "valkeys://user:password@valkey:6379/0",
+						KeyPrefix: "vpn1:",
 					},
 				},
 				SSF: config.SSF{

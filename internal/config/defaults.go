@@ -19,10 +19,10 @@ const (
 	SchemeTCP   = "tcp"
 	SchemeUNIX  = "unix"
 
-	// RefreshStorageMemory keeps refresh tokens in the process.
-	RefreshStorageMemory = "memory"
-	// RefreshStorageValkey keeps refresh tokens on a Valkey or Redis server.
-	RefreshStorageValkey = "valkey"
+	// StorageTypeMemory keeps state in the process.
+	StorageTypeMemory = "memory"
+	// StorageTypeValkey keeps state on a Valkey or Redis server.
+	StorageTypeValkey = "valkey"
 )
 
 //nolint:gochecknoglobals
@@ -102,16 +102,16 @@ var Defaults = Config{
 		Refresh: OAuth2Refresh{
 			Expires:      time.Hour * 8,
 			ValidateUser: true,
-			Storage: OAuth2RefreshStorage{
-				Type: RefreshStorageMemory,
-				Valkey: OAuth2RefreshStorageValkey{
-					KeyPrefix: "openvpn-auth-oauth2:",
-				},
-			},
 		},
 		Scopes: make([]string, 0),
 		Validate: OAuth2Validate{
 			Groups: make([]string, 0),
+		},
+	},
+	Storage: Storage{
+		Type: StorageTypeMemory,
+		Valkey: StorageValkey{
+			KeyPrefix: "openvpn-auth-oauth2:",
 		},
 	},
 	SSF: SSF{
