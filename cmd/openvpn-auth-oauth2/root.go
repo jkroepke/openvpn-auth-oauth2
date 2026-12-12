@@ -138,16 +138,22 @@ func run(
 	return handleSignalsAndShutdown(ctx, termCh, logger, appRuntime, loadConfig)
 }
 
+// refreshKeyNamespace separates refresh tokens from other state on a shared
+// storage server.
+const refreshKeyNamespace = "refresh:"
+
 // newTokenStorage creates the refresh token storage of conf. The in-memory
 // storage keeps its entries in tokenDataStorage, so they survive a
 // configuration reload.
 func newTokenStorage(conf *config.Config, tokenDataStorage tokenstorage.DataMap) (tokenstorage.Storage, error) {
 	refresh := conf.OAuth2.Refresh
 
-	if refresh.Enabled && refresh.Storage.Type == config.RefreshStorageValkey {
+	if refresh.Enabled && conf.Storage.Type == config.StorageTypeValkey {
 		storage, err := tokenstorage.NewValkey(
 			refresh.Secret.String(), refresh.Expires,
-			refresh.Storage.Valkey.URL.String(), refresh.Storage.Valkey.KeyPrefix,
+			// Other features may share the server, so refresh tokens get a
+			// namespace of their own below the configured prefix.
+			conf.Storage.Valkey.URL.String(), conf.Storage.Valkey.KeyPrefix+refreshKeyNamespace,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("create valkey token storage: %w", err)

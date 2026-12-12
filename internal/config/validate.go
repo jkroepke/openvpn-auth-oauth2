@@ -31,6 +31,10 @@ func Validate(mode int, conf *Config) error {
 		return err
 	}
 
+	if err := validateStorage(conf); err != nil {
+		return err
+	}
+
 	return validateSSFConfig(mode, conf)
 }
 
@@ -173,10 +177,6 @@ func validateOAuth2Config(conf *Config) error {
 		if conf.OAuth2.Refresh.Expires < minRefreshExpires {
 			return fmt.Errorf("oauth2.refresh.expires must be at least %s", minRefreshExpires)
 		}
-
-		if err := validateRefreshStorage(conf.OAuth2.Refresh); err != nil {
-			return err
-		}
 	}
 
 	if conf.OpenVPN.ClientConfig.Enabled {
@@ -201,33 +201,33 @@ func validateOAuth2Config(conf *Config) error {
 	return nil
 }
 
-func validateRefreshStorage(refresh OAuth2Refresh) error {
-	storage := refresh.Storage
+func validateStorage(conf *Config) error {
+	storage := conf.Storage
 
 	switch storage.Type {
-	case "", RefreshStorageMemory:
+	case "", StorageTypeMemory:
 		return nil
-	case RefreshStorageValkey:
+	case StorageTypeValkey:
 		if storage.Valkey.URL == "" {
-			return errors.New("oauth2.refresh.storage.valkey.url is required when oauth2.refresh.storage.type is valkey")
+			return errors.New("storage.valkey.url is required when storage.type is valkey")
 		}
 
 		// Checked here, so a configuration reload with a broken URL keeps
 		// the running configuration instead of stopping the daemon.
 		if _, err := tokenstorage.ParseValkeyURL(storage.Valkey.URL.String()); err != nil {
-			return fmt.Errorf("oauth2.refresh.storage.valkey.url: %w", err)
+			return fmt.Errorf("storage.valkey.url: %w", err)
 		}
 
 		// OpenVPN client IDs start again at 0 after a restart and repeat
 		// between servers, so they must never become keys of a shared storage.
-		if !refresh.UseSessionID {
-			return errors.New("oauth2.refresh.use-session-id is required when oauth2.refresh.storage.type is valkey")
+		if conf.OAuth2.Refresh.Enabled && !conf.OAuth2.Refresh.UseSessionID {
+			return errors.New("oauth2.refresh.use-session-id is required when storage.type is valkey")
 		}
 
 		return nil
 	default:
-		return fmt.Errorf("oauth2.refresh.storage.type: invalid value %q, possible values: %s, %s",
-			storage.Type, RefreshStorageMemory, RefreshStorageValkey)
+		return fmt.Errorf("storage.type: invalid value %q, possible values: %s, %s",
+			storage.Type, StorageTypeMemory, StorageTypeValkey)
 	}
 }
 

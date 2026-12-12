@@ -192,16 +192,16 @@ func TestValidate(t *testing.T) {
 					Refresh: config.OAuth2Refresh{
 						Enabled:      true,
 						Secret:       testsuite.Secret,
-						Storage:      config.OAuth2RefreshStorage{Type: "valkey"},
 						UseSessionID: true,
 						Expires:      time.Hour,
 					},
 				},
+				Storage: config.Storage{Type: "valkey"},
 				OpenVPN: config.OpenVPN{
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
 			},
-			"oauth2.refresh.storage.valkey.url is required when oauth2.refresh.storage.type is valkey",
+			"storage.valkey.url is required when storage.type is valkey",
 		},
 		{
 			"valkey refresh storage without session id",
@@ -218,17 +218,14 @@ func TestValidate(t *testing.T) {
 						Enabled: true,
 						Secret:  testsuite.Secret,
 						Expires: time.Hour,
-						Storage: config.OAuth2RefreshStorage{
-							Type:   "valkey",
-							Valkey: config.OAuth2RefreshStorageValkey{URL: "valkey://localhost"},
-						},
 					},
 				},
+				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "valkey://localhost"}},
 				OpenVPN: config.OpenVPN{
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
 			},
-			"oauth2.refresh.use-session-id is required when oauth2.refresh.storage.type is valkey",
+			"oauth2.refresh.use-session-id is required when storage.type is valkey",
 		},
 		{
 			"invalid refresh storage type",
@@ -245,14 +242,14 @@ func TestValidate(t *testing.T) {
 						Enabled: true,
 						Expires: time.Hour,
 						Secret:  testsuite.Secret,
-						Storage: config.OAuth2RefreshStorage{Type: "redis"},
 					},
 				},
+				Storage: config.Storage{Type: "redis"},
 				OpenVPN: config.OpenVPN{
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
 			},
-			"oauth2.refresh.storage.type: invalid value \"redis\", possible values: memory, valkey",
+			"storage.type: invalid value \"redis\", possible values: memory, valkey",
 		},
 		{
 			"valkey refresh storage with invalid url",
@@ -270,17 +267,14 @@ func TestValidate(t *testing.T) {
 						Secret:       testsuite.Secret,
 						UseSessionID: true,
 						Expires:      time.Hour,
-						Storage: config.OAuth2RefreshStorage{
-							Type:   "valkey",
-							Valkey: config.OAuth2RefreshStorageValkey{URL: "http://user:secret@localhost"},
-						},
 					},
 				},
+				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "http://user:secret@localhost"}},
 				OpenVPN: config.OpenVPN{
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
 			},
-			"oauth2.refresh.storage.valkey.url: invalid valkey url",
+			"storage.valkey.url: invalid valkey url",
 		},
 		{
 			"refresh expiry below 5m",
@@ -298,12 +292,9 @@ func TestValidate(t *testing.T) {
 						Secret:       testsuite.Secret,
 						UseSessionID: true,
 						Expires:      0,
-						Storage: config.OAuth2RefreshStorage{
-							Type:   "valkey",
-							Valkey: config.OAuth2RefreshStorageValkey{URL: "valkey://localhost"},
-						},
 					},
 				},
+				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "valkey://localhost"}},
 				OpenVPN: config.OpenVPN{
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
@@ -326,12 +317,9 @@ func TestValidate(t *testing.T) {
 						Secret:       testsuite.Secret,
 						UseSessionID: true,
 						Expires:      time.Hour,
-						Storage: config.OAuth2RefreshStorage{
-							Type:   "valkey",
-							Valkey: config.OAuth2RefreshStorageValkey{URL: "valkeys://user:secret@localhost:6379/0?master_set=main"},
-						},
 					},
 				},
+				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "valkeys://user:secret@localhost:6379/0?master_set=main"}},
 				OpenVPN: config.OpenVPN{
 					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
 				},
