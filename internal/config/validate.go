@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config/types"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/tokenstorage"
 )
 
 // Validate validates the config.
@@ -201,6 +202,17 @@ func validateRefreshStorage(refresh OAuth2Refresh) error {
 	case RefreshStorageValkey:
 		if storage.Valkey.URL == "" {
 			return errors.New("oauth2.refresh.storage.valkey.url is required when oauth2.refresh.storage.type is valkey")
+		}
+
+		// Checked here, so a configuration reload with a broken URL keeps
+		// the running configuration instead of stopping the daemon.
+		if _, err := tokenstorage.ParseValkeyURL(storage.Valkey.URL.String()); err != nil {
+			return fmt.Errorf("oauth2.refresh.storage.valkey.url: %w", err)
+		}
+
+		// SET with a TTL below 1ms fails on the server.
+		if refresh.Expires < time.Millisecond {
+			return errors.New("oauth2.refresh.expires must be at least 1ms when oauth2.refresh.storage.type is valkey")
 		}
 
 		// OpenVPN client IDs start again at 0 after a restart and repeat
