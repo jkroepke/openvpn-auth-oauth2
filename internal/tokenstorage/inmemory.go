@@ -19,8 +19,8 @@ const (
 // automatic garbage collection, and is safe for concurrent use.
 type InMemory struct {
 	data       DataMap
-	codec      codec
 	gcStop     chan struct{}
+	codec      codec
 	gcWg       sync.WaitGroup
 	expires    time.Duration
 	gcInterval time.Duration
@@ -36,7 +36,7 @@ func NewInMemory(encryptionKey string, expires time.Duration) (*InMemory, error)
 // NewInMemoryWithGC creates a new in-memory token storage with custom GC interval.
 // If gcInterval is 0 or negative, garbage collection is disabled.
 func NewInMemoryWithGC(encryptionKey string, expires, gcInterval time.Duration) (*InMemory, error) {
-	tokenCodec, err := newCodec(encryptionKey)
+	tokenCodec, err := newCodec(encryptionKey, expires)
 	if err != nil {
 		return nil, err
 	}

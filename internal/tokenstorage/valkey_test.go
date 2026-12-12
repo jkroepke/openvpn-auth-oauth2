@@ -83,6 +83,24 @@ func TestValkeyExpired(t *testing.T) {
 	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
 }
 
+func TestValkeyExpiryInsideValue(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	storage, server := newValkey(t, 100*time.Millisecond)
+
+	require.NoError(t, storage.Set(ctx, "client", "token"))
+
+	// Someone with write access removes the TTL on the server.
+	server.SetTTL(valkeyKeyPrefix+"client", 0)
+	time.Sleep(200 * time.Millisecond)
+
+	require.True(t, server.Exists(valkeyKeyPrefix+"client"))
+
+	_, err := storage.Get(ctx, "client")
+	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
+}
+
 func TestValkeySharedBetweenInstances(t *testing.T) {
 	t.Parallel()
 

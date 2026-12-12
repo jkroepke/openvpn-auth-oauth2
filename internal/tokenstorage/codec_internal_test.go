@@ -2,6 +2,7 @@ package tokenstorage
 
 import (
 	"testing"
+	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/crypto"
 	"github.com/stretchr/testify/assert"
@@ -11,7 +12,7 @@ import (
 func TestCodecBindsClient(t *testing.T) {
 	t.Parallel()
 
-	tokenCodec, err := newCodec("0123456789101112")
+	tokenCodec, err := newCodec("0123456789101112", time.Hour)
 	require.NoError(t, err)
 
 	data, err := tokenCodec.seal("client", "token")
@@ -23,4 +24,43 @@ func TestCodecBindsClient(t *testing.T) {
 
 	_, err = tokenCodec.open("other", data)
 	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
+}
+
+func TestCodecExpiry(t *testing.T) {
+	t.Parallel()
+
+	tokenCodec, err := newCodec("0123456789101112", time.Hour)
+	require.NoError(t, err)
+
+	now := time.Now()
+	tokenCodec.now = func() time.Time { return now }
+
+	data, err := tokenCodec.seal("client", "token")
+	require.NoError(t, err)
+
+	tokenCodec.now = func() time.Time { return now.Add(time.Hour - time.Second) }
+
+	token, err := tokenCodec.open("client", data)
+	require.NoError(t, err)
+	assert.Equal(t, "token", token)
+
+	// The storage may keep the value longer, for example after its TTL was
+	// changed on a shared server. The value itself still expires.
+	tokenCodec.now = func() time.Time { return now.Add(time.Hour) }
+
+	_, err = tokenCodec.open("client", data)
+	require.ErrorIs(t, err, ErrNotExists)
+}
+
+func TestCodecMalformed(t *testing.T) {
+	t.Parallel()
+
+	tokenCodec, err := newCodec("0123456789101112", time.Hour)
+	require.NoError(t, err)
+
+	data, err := tokenCodec.cipher.EncryptBytesWithAdditionalData([]byte("short"), additionalData("client"))
+	require.NoError(t, err)
+
+	_, err = tokenCodec.open("client", data)
+	require.ErrorIs(t, err, errMalformed)
 }
