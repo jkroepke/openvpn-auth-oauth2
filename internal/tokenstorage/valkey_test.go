@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/crypto"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testsuite"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/tokenstorage"
 	"github.com/stretchr/testify/assert"
@@ -120,6 +121,25 @@ func TestValkeyWrongSecret(t *testing.T) {
 	_, err = other.Get(ctx, "client")
 	require.Error(t, err)
 	require.NotErrorIs(t, err, tokenstorage.ErrNotExists)
+}
+
+func TestValkeyMovedValue(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	storage, server := newValkey(t, time.Hour)
+
+	require.NoError(t, storage.Set(ctx, "victim", "token"))
+
+	stored, err := server.Get(valkeyKeyPrefix + "victim")
+	require.NoError(t, err)
+	require.NoError(t, server.Set(valkeyKeyPrefix+"attacker", stored))
+
+	_, err = storage.Get(ctx, "attacker")
+	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed, "a value must only decrypt under its own key")
+
+	_, err = storage.Consume(ctx, "attacker")
+	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
 }
 
 func TestValkeyUnavailable(t *testing.T) {

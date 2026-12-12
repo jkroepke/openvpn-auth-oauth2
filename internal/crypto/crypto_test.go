@@ -203,6 +203,26 @@ func TestDecryptBytesWrongKey(t *testing.T) {
 	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
 }
 
+func TestDecryptBytesWithAdditionalData(t *testing.T) {
+	t.Parallel()
+
+	cipher := newCipher(t, "test-key")
+	plainText := []byte("secret message")
+
+	encrypted, err := cipher.EncryptBytesWithAdditionalData(plainText, []byte("a"))
+	require.NoError(t, err)
+
+	decrypted, err := cipher.DecryptBytesWithAdditionalData(encrypted, []byte("a"))
+	require.NoError(t, err)
+	require.Equal(t, plainText, decrypted)
+
+	_, err = cipher.DecryptBytesWithAdditionalData(encrypted, []byte("b"))
+	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
+
+	_, err = cipher.DecryptBytes(encrypted)
+	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed)
+}
+
 func TestDecryptBytesShortData(t *testing.T) {
 	t.Parallel()
 
