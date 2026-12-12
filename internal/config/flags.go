@@ -364,7 +364,7 @@ func (c *Config) flagSetOAuth2(flagSet *flag.FlagSet) {
 		&c.OAuth2.Refresh.Expires,
 		"oauth2.refresh.expires",
 		c.OAuth2.Refresh.Expires,
-		"TTL of stored oauth2 token.",
+		"TTL of stored oauth2 token. Must be at least 5m.",
 	)
 	flagSet.Var(
 		newSecretFlagValue(&c.OAuth2.Refresh.Secret),
