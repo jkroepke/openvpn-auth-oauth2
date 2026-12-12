@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	cel.dev/cel-go v0.33.4
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/containerd/errdefs v1.0.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/madflojo/testcerts v1.5.1
@@ -11,6 +12,7 @@ require (
 	github.com/moby/moby/client v0.6.3
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
+	github.com/valkey-io/valkey-go v1.0.80
 	github.com/zitadel/oidc/v3 v3.53.2
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.63.0
@@ -62,6 +64,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/tklauser/go-sysconf v0.4.0 // indirect
 	github.com/tklauser/numcpus v0.12.0 // indirect
+	github.com/yuin/gopher-lua v1.1.1 // indirect
 	github.com/yusufpapurcu/wmi v1.2.4 // indirect
 	github.com/zitadel/schema v1.3.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect

@@ -18,6 +18,11 @@ const (
 	SchemeHTTPS = "https"
 	SchemeTCP   = "tcp"
 	SchemeUNIX  = "unix"
+
+	// StorageTypeMemory keeps state in the process.
+	StorageTypeMemory = "memory"
+	// StorageTypeValkey keeps state on a Valkey or Redis server.
+	StorageTypeValkey = "valkey"
 )
 
 //nolint:gochecknoglobals
@@ -101,6 +106,12 @@ var Defaults = Config{
 		Scopes: make([]string, 0),
 		Validate: OAuth2Validate{
 			Groups: make([]string, 0),
+		},
+	},
+	Storage: Storage{
+		Type: StorageTypeMemory,
+		Valkey: StorageValkey{
+			KeyPrefix: "openvpn-auth-oauth2:",
 		},
 	},
 	SSF: SSF{

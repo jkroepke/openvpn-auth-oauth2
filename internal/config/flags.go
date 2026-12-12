@@ -364,7 +364,7 @@ func (c *Config) flagSetOAuth2(flagSet *flag.FlagSet) {
 		&c.OAuth2.Refresh.Expires,
 		"oauth2.refresh.expires",
 		c.OAuth2.Refresh.Expires,
-		"TTL of stored oauth2 token.",
+		"TTL of stored oauth2 token. Must be at least 5m.",
 	)
 	flagSet.Var(
 		newSecretFlagValue(&c.OAuth2.Refresh.Secret),
@@ -491,5 +491,29 @@ func (c *Config) flagSetSSF(flagSet *flag.FlagSet) {
 		c.SSF.Subject.AllowEmail,
 		"If true, events with an email subject identifier are accepted. "+
 			"Email addresses are not stable identifiers; prefer iss_sub subjects.",
+	)
+}
+
+func (c *Config) flagSetStorage(flagSet *flag.FlagSet) {
+	flagSet.StringVar(
+		&c.Storage.Type,
+		"storage.type",
+		c.Storage.Type,
+		"Where state that must outlive a request is stored, such as refresh tokens. Possible values: memory, valkey. "+
+			"memory keeps it in the process and loses it on restart. "+
+			"valkey stores it on a Valkey or Redis server, so it survives restarts and can be shared between instances.",
+	)
+	flagSet.Var(
+		newSecretFlagValue(&c.Storage.Valkey.URL),
+		"storage.valkey.url",
+		"Required, if storage.type=valkey. URL of the Valkey or Redis server, "+
+			"e.g. valkeys://user:password@valkey:6379/0. Add ?master_set=<name> to connect through Sentinel. "+
+			"If argument starts with file:// it reads the URL from a file.",
+	)
+	flagSet.StringVar(
+		&c.Storage.Valkey.KeyPrefix,
+		"storage.valkey.key-prefix",
+		c.Storage.Valkey.KeyPrefix,
+		"Prefix of all keys on the Valkey server. Instances that share state need the same prefix.",
 	)
 }

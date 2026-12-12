@@ -150,6 +150,11 @@ ssf:
     user-level-revocation: false
     subject:
         allow-email: true
+storage:
+    type: valkey
+    valkey:
+        url: "valkeys://user:password@valkey:6379/0"
+        key-prefix: "vpn1:"
 `,
 			config.Config{
 				Debug: config.Debug{
@@ -263,6 +268,13 @@ ssf:
 					Validate: config.OAuth2Validate{
 						Expression: "openvpn.commonName == token.claims.preferred_username",
 						Groups:     []string{"test", "test2"},
+					},
+				},
+				Storage: config.Storage{
+					Type: config.StorageTypeValkey,
+					Valkey: config.StorageValkey{
+						URL:       "valkeys://user:password@valkey:6379/0",
+						KeyPrefix: "vpn1:",
 					},
 				},
 				SSF: config.SSF{
