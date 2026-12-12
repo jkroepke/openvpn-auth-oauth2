@@ -80,7 +80,9 @@ References:
 
 # Refresh token storage
 
-`oauth2.refresh.storage.type` selects where the encrypted refresh tokens are stored.
+`storage.type` selects where the encrypted refresh tokens are stored. The `storage` settings are at the root of the
+configuration, because other features may use the same storage later. Refresh tokens use the keys below
+`<storage.valkey.key-prefix>refresh:`.
 
 | Type               | Survives a restart | Shared between instances | Extra service       |
 |--------------------|--------------------|--------------------------|---------------------|
@@ -103,7 +105,7 @@ Requirements:
 - `oauth2.refresh.use-session-id=true` and `auth-gen-token [lifetime] external-auth` on the OpenVPN server.
   OpenVPN client IDs start again at 0 after a restart, only session IDs identify a session across restarts and servers.
 - The same `auth-gen-token-secret` on all OpenVPN servers, so each of them accepts the auth-tokens of the others.
-- The same `oauth2.refresh.secret` and `oauth2.refresh.storage.valkey.key-prefix` on all instances that share the
+- The same `oauth2.refresh.secret` and `storage.valkey.key-prefix` on all instances that share the
   tokens. Instances with a different secret or prefix don't see each other's entries.
 - Valkey or Redis 6.2 or later.
 
@@ -116,9 +118,9 @@ connected to, for example through one `http.baseurl` per server. The shared stor
 <tbody><tr><td>
 
 ```ini
-OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_STORAGE_TYPE=valkey
-OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_STORAGE_VALKEY_URL=file:///etc/openvpn-auth-oauth2/valkey-url
-OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_STORAGE_VALKEY_KEY_PREFIX=openvpn-auth-oauth2:
+OPENVPN_AUTH_OAUTH2_STORAGE_TYPE=valkey
+OPENVPN_AUTH_OAUTH2_STORAGE_VALKEY_URL=file:///etc/openvpn-auth-oauth2/valkey-url
+OPENVPN_AUTH_OAUTH2_STORAGE_VALKEY_KEY_PREFIX=openvpn-auth-oauth2:
 ```
 </td></tr></tbody>
 <thead><tr><td>yaml configuration</td></tr></thead>
@@ -131,16 +133,16 @@ oauth2:
     secret: "..."
     use-session-id: true
     validate-user: true
-    storage:
-      type: valkey
-      valkey:
-        url: "valkeys://openvpn-auth-oauth2:password@valkey.example.com:6379/0"
-        key-prefix: "openvpn-auth-oauth2:"
+storage:
+  type: valkey
+  valkey:
+    url: "valkeys://openvpn-auth-oauth2:password@valkey.example.com:6379/0"
+    key-prefix: "openvpn-auth-oauth2:"
 ```
 </td></tr></tbody>
 </table>
 
-`oauth2.refresh.storage.valkey.url` has the form `valkey[s]://[[user]:password@]host[:port][/db]`.
+`storage.valkey.url` has the form `valkey[s]://[[user]:password@]host[:port][/db]`.
 `valkeys://` connects with TLS and verifies the server certificate against the system trust store.
 Don't add `?skip_verify`, it turns the verification off.
 To connect through Sentinel, use the Sentinel addresses and add `?master_set=<name>`, with `&addr=<host:port>` for

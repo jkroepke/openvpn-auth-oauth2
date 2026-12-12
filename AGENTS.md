@@ -77,7 +77,7 @@ Do not try to enable it at runtime with `GODEBUG`, `//go:debug`, or `t.Setenv`.
 
 Client-held OAuth state and profile-selector ciphertext can cross an
 executable upgrade, and they remain active for at most five minutes. With
-`oauth2.refresh.storage.type=memory` (the default), refresh-token ciphertext is
+`storage.type=memory` (the default), refresh-token ciphertext is
 process-local, is lost on restart, and survives only in-process configuration
 reloads. With `valkey`, it survives restarts and upgrades until
 `oauth2.refresh.expires`, and instances of different versions may share it
@@ -125,7 +125,10 @@ changed server TTL can't extend it. The Valkey backend also hashes its keys
 fail closed to an interactive login; never fall back to a local copy, it would
 resurrect tokens that a revocation deleted. The Valkey backend requires
 `oauth2.refresh.use-session-id`, because client IDs repeat across restarts and
-servers. Unit tests use `miniredis`.
+servers. The `storage.*` settings are at the configuration root on purpose, so
+other features (SSF, for example) can share the server; give each feature its
+own key namespace below `storage.valkey.key-prefix` (refresh tokens use
+`refresh:`). Unit tests use `miniredis` (test-only dependency).
 
 ## Session registry
 

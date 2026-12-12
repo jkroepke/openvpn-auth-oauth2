@@ -50,11 +50,6 @@
 #    # secret: ""
 #    use-session-id: false
 #    validate-user: true
-#    storage:
-#      type: memory
-#      valkey:
-#        # url: "valkeys://user:password@valkey:6379/0"
-#        key-prefix: "openvpn-auth-oauth2:"
 #openvpn:
 #  addr: "unix:///run/openvpn/server.sock"  # This is overridden by /etc/sysconfig/openvpn-auth-oauth2
 #  auth-token-user: true
@@ -95,3 +90,8 @@
 #  user-level-revocation: true
 #  subject:
 #    allow-email: false
+#storage:
+#  type: memory
+#  valkey:
+#    # url: "valkeys://user:password@valkey:6379/0"
+#    key-prefix: "openvpn-auth-oauth2:"
