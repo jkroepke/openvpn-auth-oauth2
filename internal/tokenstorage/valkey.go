@@ -9,10 +9,14 @@ import (
 	"github.com/valkey-io/valkey-go"
 )
 
-// valkeyTimeout bounds each command, including the retries of the client.
-// An unreachable server must fail the authentication instead of blocking it
-// until OpenVPN gives up.
-const valkeyTimeout = 5 * time.Second
+// valkeyTimeout bounds each command. Each OpenVPN client event waits for it
+// before the interactive login is offered, so a stalled server must fail
+// fast instead of blocking the management workers until OpenVPN gives up.
+const valkeyTimeout = 2 * time.Second
+
+// ErrInvalidValkeyURL is returned for a URL that can't be parsed. The parse
+// error itself is dropped, because it may contain the password.
+var ErrInvalidValkeyURL = errors.New("invalid valkey url")
 
 // Valkey stores encrypted tokens on a Valkey or Redis server, so several
 // openvpn-auth-oauth2 instances can share them and they survive a restart.
@@ -40,15 +44,10 @@ func NewValkey(encryptionKey string, expires time.Duration, serverURL, keyPrefix
 		return nil, err
 	}
 
-	option, err := valkey.ParseURL(serverURL)
+	option, err := ParseValkeyURL(serverURL)
 	if err != nil {
-		// The URL may contain a password, so it is not part of the error.
-		return nil, errors.New("parse valkey url: invalid url")
+		return nil, err
 	}
-
-	// Every token is read once per reconnect; a client-side cache would only
-	// keep ciphertext in memory that may already be deleted on the server.
-	option.DisableCache = true
 
 	client, err := valkey.NewClient(option)
 	if err != nil {
@@ -62,6 +61,40 @@ func NewValkey(encryptionKey string, expires time.Duration, serverURL, keyPrefix
 		expires:   expires,
 		timeout:   valkeyTimeout,
 	}, nil
+}
+
+// ParseValkeyURL returns the client options for serverURL, see [NewValkey].
+func ParseValkeyURL(serverURL string) (valkey.ClientOption, error) {
+	option, err := valkey.ParseURL(serverURL)
+	if err != nil {
+		return valkey.ClientOption{}, ErrInvalidValkeyURL
+	}
+
+	// Every token is read once per reconnect; a client-side cache would only
+	// keep ciphertext in memory that may already be deleted on the server.
+	option.DisableCache = true
+
+	// A read-only command is retried on network errors until its context
+	// ends. Fail at once instead, so an unreachable server costs no more
+	// than a connection attempt.
+	option.DisableRetry = true
+
+	if option.Sentinel.MasterSet != "" {
+		// The URL names the Sentinels, but valkey-go takes TLS and
+		// credentials for them from the Sentinel options only.
+		option.Sentinel.Username = option.Username
+		option.Sentinel.Password = option.Password
+
+		if option.TLSConfig != nil {
+			// The URL host is a Sentinel, not the master that Sentinel
+			// returns. Without a fixed name, each connection verifies the
+			// certificate against the address it dials.
+			option.TLSConfig.ServerName = ""
+			option.Sentinel.TLSConfig = option.TLSConfig.Clone()
+		}
+	}
+
+	return option, nil
 }
 
 // Set stores the encrypted token for client. The server deletes it after the
