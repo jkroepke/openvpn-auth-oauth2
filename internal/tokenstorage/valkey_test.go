@@ -2,6 +2,7 @@ package tokenstorage_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,10 +39,10 @@ func TestValkey(t *testing.T) {
 
 	require.NoError(t, storage.Set(ctx, "client", "token"))
 
-	stored, err := server.Get(valkeyKeyPrefix + "client")
+	stored, err := server.Get(storage.ServerKey("client"))
 	require.NoError(t, err)
 	assert.NotContains(t, stored, "token", "the token must be encrypted before it leaves the process")
-	assert.Equal(t, time.Hour, server.TTL(valkeyKeyPrefix+"client"))
+	assert.Equal(t, time.Hour, server.TTL(storage.ServerKey("client")))
 
 	token, err := storage.Get(ctx, "client")
 	require.NoError(t, err)
@@ -51,6 +52,20 @@ func TestValkey(t *testing.T) {
 
 	_, err = storage.Get(ctx, "client")
 	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
+}
+
+func TestValkeyHashedKeys(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	storage, server := newValkey(t, time.Hour)
+
+	require.NoError(t, storage.Set(ctx, "session-id", "token"))
+
+	keys := server.Keys()
+	require.Len(t, keys, 1)
+	assert.True(t, strings.HasPrefix(keys[0], valkeyKeyPrefix))
+	assert.NotContains(t, keys[0], "session-id", "the server must not learn session IDs from its keys")
 }
 
 func TestValkeyConsume(t *testing.T) {
@@ -64,7 +79,7 @@ func TestValkeyConsume(t *testing.T) {
 	token, err := storage.Consume(ctx, "client")
 	require.NoError(t, err)
 	assert.Equal(t, "token", token)
-	assert.False(t, server.Exists(valkeyKeyPrefix+"client"))
+	assert.False(t, server.Exists(storage.ServerKey("client")))
 
 	_, err = storage.Consume(ctx, "client")
 	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
@@ -92,10 +107,10 @@ func TestValkeyExpiryInsideValue(t *testing.T) {
 	require.NoError(t, storage.Set(ctx, "client", "token"))
 
 	// Someone with write access removes the TTL on the server.
-	server.SetTTL(valkeyKeyPrefix+"client", 0)
+	server.SetTTL(storage.ServerKey("client"), 0)
 	time.Sleep(200 * time.Millisecond)
 
-	require.True(t, server.Exists(valkeyKeyPrefix+"client"))
+	require.True(t, server.Exists(storage.ServerKey("client")))
 
 	_, err := storage.Get(ctx, "client")
 	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
@@ -136,9 +151,10 @@ func TestValkeyWrongSecret(t *testing.T) {
 
 	require.NoError(t, storage.Set(ctx, "client", "token"))
 
+	// The keys are hashed with the secret, so an instance with another
+	// secret does not see the entry at all.
 	_, err = other.Get(ctx, "client")
-	require.Error(t, err)
-	require.NotErrorIs(t, err, tokenstorage.ErrNotExists)
+	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
 }
 
 func TestValkeyMovedValue(t *testing.T) {
@@ -149,9 +165,9 @@ func TestValkeyMovedValue(t *testing.T) {
 
 	require.NoError(t, storage.Set(ctx, "victim", "token"))
 
-	stored, err := server.Get(valkeyKeyPrefix + "victim")
+	stored, err := server.Get(storage.ServerKey("victim"))
 	require.NoError(t, err)
-	require.NoError(t, server.Set(valkeyKeyPrefix+"attacker", stored))
+	require.NoError(t, server.Set(storage.ServerKey("attacker"), stored))
 
 	_, err = storage.Get(ctx, "attacker")
 	require.ErrorIs(t, err, crypto.ErrAuthenticationFailed, "a value must only decrypt under its own key")

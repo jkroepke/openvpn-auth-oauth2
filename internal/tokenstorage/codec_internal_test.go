@@ -64,3 +64,20 @@ func TestCodecMalformed(t *testing.T) {
 	_, err = tokenCodec.open("client", data)
 	require.ErrorIs(t, err, errMalformed)
 }
+
+func TestCodecHashKey(t *testing.T) {
+	t.Parallel()
+
+	tokenCodec, err := newCodec("0123456789101112", time.Hour)
+	require.NoError(t, err)
+
+	otherCodec, err := newCodec("another-secret-1", time.Hour)
+	require.NoError(t, err)
+
+	key := tokenCodec.hashKey("client")
+
+	assert.Equal(t, key, tokenCodec.hashKey("client"), "instances with the same secret must find each other's keys")
+	assert.NotEqual(t, key, tokenCodec.hashKey("other"))
+	assert.NotEqual(t, key, otherCodec.hashKey("client"))
+	assert.NotContains(t, key, "client")
+}

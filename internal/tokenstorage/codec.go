@@ -1,6 +1,7 @@
 package tokenstorage
 
 import (
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -85,6 +86,17 @@ func (c codec) open(client string, data []byte) (string, error) {
 	}
 
 	return string(plainText[expirySize:]), nil
+}
+
+// keyLabel separates the MAC of storage keys from other uses of the key.
+const keyLabel = "openvpn-auth-oauth2/tokenstorage/key"
+
+// hashKey returns an HMAC of client under the encryption key, so a shared
+// storage does not learn OpenVPN session IDs or client IDs from its keys.
+func (c codec) hashKey(client string) string {
+	mac := c.cipher.MAC(keyLabel, []byte(client))
+
+	return base64.RawURLEncoding.EncodeToString(mac[:])
 }
 
 // additionalData returns the GCM additional data of the token stored under client.

@@ -7,3 +7,8 @@ import "time"
 func (s *Valkey) SetTimeout(timeout time.Duration) {
 	s.timeout = timeout
 }
+
+// ServerKey returns the server key of client.
+func (s *Valkey) ServerKey(client string) string {
+	return s.key(client)
+}
