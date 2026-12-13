@@ -10,7 +10,12 @@ import (
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config/types"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/tokenstorage"
 )
+
+// minRefreshExpires is the shortest accepted oauth2.refresh.expires. A shorter
+// lifetime expires refresh state before most reconnects or renegotiations.
+const minRefreshExpires = 5 * time.Minute
 
 // Validate validates the config.
 func Validate(mode int, conf *Config) error {
@@ -23,6 +28,10 @@ func Validate(mode int, conf *Config) error {
 	}
 
 	if err := validateOpenVPNConfig(mode, conf); err != nil {
+		return err
+	}
+
+	if err := validateStorage(conf); err != nil {
 		return err
 	}
 
@@ -164,6 +173,10 @@ func validateOAuth2Config(conf *Config) error {
 		if err := validateEncryptionSecret(conf.OAuth2.Refresh.Secret); err != nil {
 			return fmt.Errorf("oauth2.refresh.secret %w", err)
 		}
+
+		if conf.OAuth2.Refresh.Expires < minRefreshExpires {
+			return fmt.Errorf("oauth2.refresh.expires must be at least %s", minRefreshExpires)
+		}
 	}
 
 	if conf.OpenVPN.ClientConfig.Enabled {
@@ -186,6 +199,36 @@ func validateOAuth2Config(conf *Config) error {
 	}
 
 	return nil
+}
+
+func validateStorage(conf *Config) error {
+	storage := conf.Storage
+
+	switch storage.Type {
+	case "", StorageTypeMemory:
+		return nil
+	case StorageTypeValkey:
+		if storage.Valkey.URL == "" {
+			return errors.New("storage.valkey.url is required when storage.type is valkey")
+		}
+
+		// Checked here, so a configuration reload with a broken URL keeps
+		// the running configuration instead of stopping the daemon.
+		if _, err := tokenstorage.ParseValkeyURL(storage.Valkey.URL.String()); err != nil {
+			return fmt.Errorf("storage.valkey.url: %w", err)
+		}
+
+		// OpenVPN client IDs start again at 0 after a restart and repeat
+		// between servers, so they must never become keys of a shared storage.
+		if conf.OAuth2.Refresh.Enabled && !conf.OAuth2.Refresh.UseSessionID {
+			return errors.New("oauth2.refresh.use-session-id is required when storage.type is valkey")
+		}
+
+		return nil
+	default:
+		return fmt.Errorf("storage.type: invalid value %q, possible values: %s, %s",
+			storage.Type, StorageTypeMemory, StorageTypeValkey)
+	}
 }
 
 func validateURL(uri types.URL) error {

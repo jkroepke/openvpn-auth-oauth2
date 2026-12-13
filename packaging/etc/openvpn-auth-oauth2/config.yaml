@@ -90,3 +90,8 @@
 #  user-level-revocation: true
 #  subject:
 #    allow-email: false
+#storage:
+#  type: memory
+#  valkey:
+#    # url: "valkeys://user:password@valkey:6379/0"
+#    key-prefix: "openvpn-auth-oauth2:"
