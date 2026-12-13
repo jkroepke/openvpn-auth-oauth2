@@ -171,6 +171,8 @@ Usage of openvpn-auth-oauth2:
         Override the username of a session with the username from the token by using auth-token-user, if the client username is empty (env: OPENVPN_AUTH_OAUTH2_OPENVPN_AUTH_TOKEN_USER) (default true)
   --openvpn.bypass.common-names value
         Skip OAuth authentication for client certificate common names (CNs) matching any of the given regular expressions. The patterns are matched against the value of openvpn.common-name.environment-variable-name, except when that is 'username': the username is chosen by the client, so the certificate common name is used instead. Multiple expressions can be provided as a comma-separated list. Regular expressions are automatically anchored (^…$) by default, so "client" matches only "client". To allow partial matches, specify explicitly (e.g. "client.*"). (env: OPENVPN_AUTH_OAUTH2_OPENVPN_BYPASS_COMMON_NAMES)
+  --openvpn.client-deny value
+        When openvpn-auth-oauth2 sends client-deny after a failed sign-in in the browser. Possible values: always, unauthorized-only. always denies the client on every failure, but a failed sign-in through an old sign-in link also disconnects a client that is already connected. unauthorized-only denies the client only if the user is not allowed by oauth2.validate.* or the provider checks; on other failures, OpenVPN denies a client that is still waiting after openvpn.auth-pending-timeout. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_CLIENT_DENY) (default always)
   --openvpn.client-config.enabled
         If true, openvpn-auth-oauth2 will read the CCD directory for additional configuration. This function mimic the client-config-dir directive in OpenVPN. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_CLIENT_CONFIG_ENABLED)
   --openvpn.client-config.expression string
@@ -185,8 +187,6 @@ Usage of openvpn-auth-oauth2:
         Maximum time to wait for a response to an OpenVPN management command. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_COMMAND_TIMEOUT) (default 10s)
   --openvpn.common-name.environment-variable-name string
         Name of the environment variable in the OpenVPN management interface which contains the common name. If username-as-common-name is enabled, this should be set to 'username' to use the username as common name. Other values like 'X509_0_emailAddress' are supported. See https://openvpn.net/community-resources/reference-manual-for-openvpn-2-6/#environmental-variables for more information. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_COMMON_NAME_ENVIRONMENT_VARIABLE_NAME) (default "common_name")
-  --openvpn.deny-mode value
-        What openvpn-auth-oauth2 does with the OpenVPN client when a sign-in in the browser fails. Possible values: client-deny, ignore. client-deny denies the client at once, but a failed sign-in through an old sign-in link also disconnects a client that is already connected. ignore leaves the client alone; OpenVPN denies a client that is still waiting after openvpn.auth-pending-timeout. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_DENY_MODE) (default client-deny)
   --openvpn.enforce-unique-user
         Enforces one active OpenVPN session for the username resolved by oauth2.openvpn-username. Requires a direct OpenVPN management-interface connection; the OpenVPN plugin is not supported. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_ENFORCE_UNIQUE_USER)
   --openvpn.override-username
@@ -241,19 +241,21 @@ Usage of openvpn-auth-oauth2:
 
 ## Failed sign-ins
 
-`openvpn.deny-mode` decides what happens to the OpenVPN client when its sign-in in the browser fails,
-for example when the user cancels at the identity provider, the token exchange fails, the user is not allowed to sign in,
-or the IP address check (`http.check.ipaddr`) fails.
+`openvpn.client-deny` decides when openvpn-auth-oauth2 sends `client-deny` to OpenVPN after a sign-in in the browser fails.
 
-* `client-deny` (default): openvpn-auth-oauth2 sends `client-deny` and the VPN client shows the failure at once.
+* `always` (default): every failed sign-in denies the client, and the VPN client shows the failure at once.
   The sign-in link stays valid for `openvpn.auth-pending-timeout`, even after the client is connected.
   If the link is opened again in that time, for example by a stale browser tab or tray app, and that second sign-in fails,
   `client-deny` disconnects the client that is already connected.
-* `ignore`: openvpn-auth-oauth2 only shows the error page in the browser and sends nothing to OpenVPN.
+* `unauthorized-only`: only a user who signs in but is not allowed is denied at once,
+  that is, a user rejected by `oauth2.validate.*` or the checks of the provider.
+  On any other failure, such as a cancel at the identity provider, an expired code, an unreachable identity provider,
+  or a failed `http.check.ipaddr` check, openvpn-auth-oauth2 only shows the error page and sends nothing to OpenVPN.
   A connected client stays connected. A client that is still waiting can retry the sign-in through the same link;
-  if it does not succeed, OpenVPN denies the client after `openvpn.auth-pending-timeout`, and the VPN client shows a timeout instead of the reason.
+  if it does not succeed, OpenVPN denies the client after `openvpn.auth-pending-timeout`,
+  and the VPN client shows a timeout instead of the reason.
 
-`ignore` is recommended if your users see random disconnects shortly after they signed in.
+`unauthorized-only` is recommended if your users see random disconnects shortly after they signed in.
 
 ## Read sensitive data from a file
 

@@ -81,7 +81,7 @@ type OpenVPN struct {
 	OverrideUsername   bool               `json:"override-username"    yaml:"override-username"`
 	ReAuthentication   bool               `json:"reauthentication"     yaml:"reauthentication"`
 	AuthTokenUser      bool               `json:"auth-token-user"      yaml:"auth-token-user"`
-	DenyMode           OpenVPNDenyMode    `json:"deny-mode"            yaml:"deny-mode"`
+	ClientDeny         OpenVPNClientDeny  `json:"client-deny"          yaml:"client-deny"`
 }
 
 type OpenVPNBypass struct {
@@ -246,22 +246,24 @@ func (s *OpenVPNConfigStrategy) UnmarshalText(text []byte) error {
 	return nil
 }
 
-// OpenVPNDenyMode controls whether a failed sign-in in the browser denies the
+// OpenVPNClientDeny controls which failed sign-ins in the browser deny the
 // OpenVPN client.
-type OpenVPNDenyMode int
+type OpenVPNClientDeny int
 
 const (
-	// OpenVPNDenyModeClientDeny sends client-deny when a sign-in fails.
-	OpenVPNDenyModeClientDeny OpenVPNDenyMode = iota
-	// OpenVPNDenyModeIgnore sends nothing to OpenVPN when a sign-in fails.
-	// OpenVPN denies a client that is still pending after openvpn.auth-pending-timeout.
-	OpenVPNDenyModeIgnore
+	// OpenVPNClientDenyAlways sends client-deny for every failed sign-in.
+	OpenVPNClientDenyAlways OpenVPNClientDeny = iota
+	// OpenVPNClientDenyUnauthorizedOnly sends client-deny only if the user
+	// signed in but is not allowed by oauth2.validate.* or the provider checks.
+	// On other failures, OpenVPN denies a client that is still pending after
+	// openvpn.auth-pending-timeout.
+	OpenVPNClientDenyUnauthorizedOnly
 )
 
-// String returns the string representation of the deny mode.
+// String returns the string representation of the client-deny setting.
 //
 //goland:noinspection GoMixedReceiverTypes
-func (m OpenVPNDenyMode) String() string {
+func (m OpenVPNClientDeny) String() string {
 	text, err := m.MarshalText()
 	if err != nil {
 		panic(err)
@@ -273,28 +275,28 @@ func (m OpenVPNDenyMode) String() string {
 // MarshalText implements the [encoding.TextMarshaler] interface.
 //
 //goland:noinspection GoMixedReceiverTypes
-func (m OpenVPNDenyMode) MarshalText() ([]byte, error) {
+func (m OpenVPNClientDeny) MarshalText() ([]byte, error) {
 	switch m {
-	case OpenVPNDenyModeClientDeny:
-		return []byte("client-deny"), nil
-	case OpenVPNDenyModeIgnore:
-		return []byte("ignore"), nil
+	case OpenVPNClientDenyAlways:
+		return []byte("always"), nil
+	case OpenVPNClientDenyUnauthorizedOnly:
+		return []byte("unauthorized-only"), nil
 	default:
-		return nil, fmt.Errorf("unknown deny-mode %d", m)
+		return nil, fmt.Errorf("unknown client-deny %d", m)
 	}
 }
 
 // UnmarshalText implements the [encoding.TextUnmarshaler] interface.
 //
 //goland:noinspection GoMixedReceiverTypes
-func (m *OpenVPNDenyMode) UnmarshalText(text []byte) error {
+func (m *OpenVPNClientDeny) UnmarshalText(text []byte) error {
 	switch strings.ToLower(string(text)) {
-	case "client-deny":
-		*m = OpenVPNDenyModeClientDeny
-	case "ignore":
-		*m = OpenVPNDenyModeIgnore
+	case "always":
+		*m = OpenVPNClientDenyAlways
+	case "unauthorized-only":
+		*m = OpenVPNClientDenyUnauthorizedOnly
 	default:
-		return fmt.Errorf("unknown deny-mode: %s", text)
+		return fmt.Errorf("unknown client-deny: %s", text)
 	}
 
 	return nil

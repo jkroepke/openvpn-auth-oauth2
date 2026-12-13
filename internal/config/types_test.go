@@ -244,37 +244,37 @@ func extractJSONValue(t *testing.T, body string, path ...string) string {
 	return string(encodedValue)
 }
 
-func TestOpenVPNDenyModeText(t *testing.T) {
+func TestOpenVPNClientDenyText(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
 		value    string
-		expected config.OpenVPNDenyMode
+		expected config.OpenVPNClientDeny
 	}{
-		{value: "client-deny", expected: config.OpenVPNDenyModeClientDeny},
-		{value: "ignore", expected: config.OpenVPNDenyModeIgnore},
-		{value: "IGNORE", expected: config.OpenVPNDenyModeIgnore},
+		{value: "always", expected: config.OpenVPNClientDenyAlways},
+		{value: "unauthorized-only", expected: config.OpenVPNClientDenyUnauthorizedOnly},
+		{value: "UNAUTHORIZED-ONLY", expected: config.OpenVPNClientDenyUnauthorizedOnly},
 	} {
 		t.Run(tc.value, func(t *testing.T) {
 			t.Parallel()
 
-			var actual config.OpenVPNDenyMode
+			var actual config.OpenVPNClientDeny
 
 			require.NoError(t, actual.UnmarshalText([]byte(tc.value)))
 			assert.Equal(t, tc.expected, actual)
 		})
 	}
 
-	var mode config.OpenVPNDenyMode
+	var clientDeny config.OpenVPNClientDeny
 
-	require.Error(t, mode.UnmarshalText([]byte("")))
-	require.Error(t, mode.UnmarshalText([]byte("deny")))
+	require.Error(t, clientDeny.UnmarshalText([]byte("")))
+	require.Error(t, clientDeny.UnmarshalText([]byte("ignore")))
 
-	assert.Equal(t, "client-deny", config.OpenVPNDenyModeClientDeny.String())
-	assert.Equal(t, "ignore", config.OpenVPNDenyModeIgnore.String())
-	assert.Equal(t, config.OpenVPNDenyModeClientDeny, config.Defaults.OpenVPN.DenyMode)
+	assert.Equal(t, "always", config.OpenVPNClientDenyAlways.String())
+	assert.Equal(t, "unauthorized-only", config.OpenVPNClientDenyUnauthorizedOnly.String())
+	assert.Equal(t, config.OpenVPNClientDenyAlways, config.Defaults.OpenVPN.ClientDeny)
 
-	_, err := config.OpenVPNDenyMode(-1).MarshalText()
+	_, err := config.OpenVPNClientDeny(-1).MarshalText()
 	require.Error(t, err)
-	assert.Panics(t, func() { _ = config.OpenVPNDenyMode(-1).String() })
+	assert.Panics(t, func() { _ = config.OpenVPNClientDeny(-1).String() })
 }

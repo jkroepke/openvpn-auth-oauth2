@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func denyModeTestConfig(denyMode config.OpenVPNDenyMode) config.Config {
+func clientDenyTestConfig(clientDeny config.OpenVPNClientDeny) config.Config {
 	conf := config.Defaults
 	conf.HTTP.Secret = testsuite.Secret
 	conf.HTTP.Check.IPAddr = false
@@ -22,30 +22,30 @@ func denyModeTestConfig(denyMode config.OpenVPNDenyMode) config.Config {
 	conf.OAuth2.Scopes = []string{oauth2types.ScopeOpenID, oauth2types.ScopeProfile}
 	conf.OpenVPN.Bypass.CommonNames = make(types.RegexpSlice, 0)
 	conf.OpenVPN.AuthTokenUser = true
-	conf.OpenVPN.DenyMode = denyMode
+	conf.OpenVPN.ClientDeny = clientDeny
 	conf.OAuth2.OpenVPNUsername = "token.claims." + testsuite.SubjectClaim
 
 	return conf
 }
 
-// TestDenyModeFailedSecondSignIn opens the sign-in link of a connected client
+// TestClientDenyFailedSecondSignIn opens the sign-in link of a connected client
 // again and lets the second sign-in fail at the provider. With
-// openvpn.deny-mode=client-deny, the connected client is denied; with ignore,
-// nothing is sent to OpenVPN. See issue #1328.
-func TestDenyModeFailedSecondSignIn(t *testing.T) {
+// openvpn.client-deny=always, the connected client is denied; with
+// unauthorized-only, nothing is sent to OpenVPN. See issue #1328.
+func TestClientDenyFailedSecondSignIn(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		name     string
-		denyMode config.OpenVPNDenyMode
+		name       string
+		clientDeny config.OpenVPNClientDeny
 	}{
-		{name: "client-deny", denyMode: config.OpenVPNDenyModeClientDeny},
-		{name: "ignore", denyMode: config.OpenVPNDenyModeIgnore},
+		{name: "always", clientDeny: config.OpenVPNClientDenyAlways},
+		{name: "unauthorized-only", clientDeny: config.OpenVPNClientDenyUnauthorizedOnly},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			conf := denyModeTestConfig(tc.denyMode)
+			conf := clientDenyTestConfig(tc.clientDeny)
 
 			ctx, cancel := context.WithCancel(t.Context())
 			t.Cleanup(cancel)
@@ -102,7 +102,7 @@ func TestDenyModeFailedSecondSignIn(t *testing.T) {
 				errCh <- err
 			}()
 
-			if tc.denyMode == config.OpenVPNDenyModeClientDeny {
+			if tc.clientDeny == config.OpenVPNClientDenyAlways {
 				suite.ExpectMessage(t, `client-deny 0 1 "client rejected"`)
 				suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
 			}
@@ -116,19 +116,20 @@ func TestDenyModeFailedSecondSignIn(t *testing.T) {
 
 			require.Equal(t, http.StatusInternalServerError, resp.StatusCode, suite.Logs())
 
-			if tc.denyMode == config.OpenVPNDenyModeIgnore {
-				require.Contains(t, suite.Logs(), "openvpn.deny-mode is ignore")
+			if tc.clientDeny == config.OpenVPNClientDenyUnauthorizedOnly {
+				require.Contains(t, suite.Logs(), "openvpn.client-deny is unauthorized-only")
 			}
 		})
 	}
 }
 
-// TestDenyModeIgnoreIPAddrMismatch checks that a sign-in link opened from
-// another IP address does not deny the client with openvpn.deny-mode=ignore.
-func TestDenyModeIgnoreIPAddrMismatch(t *testing.T) {
+// TestClientDenyUnauthorizedOnlyIPAddrMismatch checks that a sign-in link
+// opened from another IP address does not deny the client with
+// openvpn.client-deny=unauthorized-only.
+func TestClientDenyUnauthorizedOnlyIPAddrMismatch(t *testing.T) {
 	t.Parallel()
 
-	conf := denyModeTestConfig(config.OpenVPNDenyModeIgnore)
+	conf := clientDenyTestConfig(config.OpenVPNClientDenyUnauthorizedOnly)
 	conf.HTTP.Check.IPAddr = true
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -164,5 +165,53 @@ func TestDenyModeIgnoreIPAddrMismatch(t *testing.T) {
 
 	require.NoError(t, reqErr)
 	require.Equal(t, http.StatusForbidden, resp.StatusCode, suite.Logs())
-	require.Contains(t, suite.Logs(), "openvpn.deny-mode is ignore")
+	require.Contains(t, suite.Logs(), "openvpn.client-deny is unauthorized-only")
+}
+
+// TestClientDenyUnauthorizedOnlyDeniesUnauthorizedUser checks that a user who
+// signs in but fails oauth2.validate.groups is still denied with
+// openvpn.client-deny=unauthorized-only.
+func TestClientDenyUnauthorizedOnlyDeniesUnauthorizedUser(t *testing.T) {
+	t.Parallel()
+
+	conf := clientDenyTestConfig(config.OpenVPNClientDenyUnauthorizedOnly)
+	conf.OAuth2.UserInfo = true
+	conf.OAuth2.Validate.Groups = []string{"group0"}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	suite := testsuite.New(&conf)
+	suite.SetupMockEnvironment(ctx, t, nil)
+	suite.ExpectVersionAndReleaseHold(t)
+
+	session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+		Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345",
+	})
+	require.NoError(t, err)
+
+	var (
+		resp   *http.Response
+		reqErr error
+	)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		resp, _, reqErr = suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
+	}()
+
+	suite.ExpectMessage(t, `client-deny 0 1 "client rejected"`)
+	suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timeout waiting for request to finish. Logs:\n\n%s", suite.Logs())
+	}
+
+	require.NoError(t, reqErr)
+	require.Equal(t, http.StatusForbidden, resp.StatusCode, suite.Logs())
 }
