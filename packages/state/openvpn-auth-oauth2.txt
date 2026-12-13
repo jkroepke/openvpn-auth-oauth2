@@ -289,3 +289,7 @@ v2.3.4 openvpn-auth-oauth2_2.3.4_linux_amd64.deb 795678268
 v2.3.4 openvpn-auth-oauth2_2.3.4_linux_amd64.rpm 795678338
 v2.3.4 openvpn-auth-oauth2_2.3.4_linux_arm64.deb 795678262
 v2.3.4 openvpn-auth-oauth2_2.3.4_linux_arm64.rpm 795678334
+v2.4.0 openvpn-auth-oauth2_2.4.0_linux_amd64.deb 875623899
+v2.4.0 openvpn-auth-oauth2_2.4.0_linux_amd64.rpm 875624006
+v2.4.0 openvpn-auth-oauth2_2.4.0_linux_arm64.deb 875623889
+v2.4.0 openvpn-auth-oauth2_2.4.0_linux_arm64.rpm 875623992
