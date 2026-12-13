@@ -3,11 +3,8 @@ package tokenstorage
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
-
-	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/crypto"
 )
 
 var ErrNilData = errors.New("data map cannot be nil")
@@ -22,7 +19,7 @@ const (
 // automatic garbage collection, and is safe for concurrent use.
 type InMemory struct {
 	data       DataMap
-	cipher     *crypto.Cipher
+	codec      codec
 	gcStop     chan struct{}
 	gcWg       sync.WaitGroup
 	expires    time.Duration
@@ -39,14 +36,14 @@ func NewInMemory(encryptionKey string, expires time.Duration) (*InMemory, error)
 // NewInMemoryWithGC creates a new in-memory token storage with custom GC interval.
 // If gcInterval is 0 or negative, garbage collection is disabled.
 func NewInMemoryWithGC(encryptionKey string, expires, gcInterval time.Duration) (*InMemory, error) {
-	encryptionCipher, err := crypto.New(encryptionKey)
+	tokenCodec, err := newCodec(encryptionKey)
 	if err != nil {
-		return nil, fmt.Errorf("create token cipher: %w", err)
+		return nil, err
 	}
 
 	storage := &InMemory{
 		data:       DataMap{},
-		cipher:     encryptionCipher,
+		codec:      tokenCodec,
 		expires:    expires,
 		gcInterval: gcInterval,
 		gcStop:     make(chan struct{}),
@@ -77,9 +74,9 @@ func (s *InMemory) SetStorage(data DataMap) error {
 // Set stores an encrypted token for a given client, with an expiration time.
 // The token is encrypted using AES-256-GCM before storage.
 func (s *InMemory) Set(_ context.Context, client, token string) error {
-	encryptedBytes, err := s.cipher.EncryptBytes([]byte(token))
+	encryptedBytes, err := s.codec.seal(client, token)
 	if err != nil {
-		return fmt.Errorf("encrypt error: %w", err)
+		return err
 	}
 
 	s.mu.Lock()
@@ -112,12 +109,7 @@ func (s *InMemory) Get(_ context.Context, client string) (string, error) {
 		return "", ErrNotExists
 	}
 
-	token, err := s.cipher.DecryptBytes(data.Data)
-	if err != nil {
-		return "", fmt.Errorf("decrypt error: %w", err)
-	}
-
-	return string(token), nil
+	return s.codec.open(client, data.Data)
 }
 
 // Consume atomically retrieves and removes the token for a given client.
@@ -133,12 +125,7 @@ func (s *InMemory) Consume(_ context.Context, client string) (string, error) {
 		return "", ErrNotExists
 	}
 
-	token, err := s.cipher.DecryptBytes(data.Data)
-	if err != nil {
-		return "", fmt.Errorf("decrypt error: %w", err)
-	}
-
-	return string(token), nil
+	return s.codec.open(client, data.Data)
 }
 
 // Delete removes the token data for a given client from storage.

@@ -22,6 +22,7 @@ type Config struct {
 	HTTP     HTTP     `json:"http"     yaml:"http"`
 	Log      Log      `json:"log"      yaml:"log"`
 	SSF      SSF      `json:"ssf"      yaml:"ssf"`
+	Storage  Storage  `json:"storage"  yaml:"storage"`
 	OAuth2   OAuth2   `json:"oauth2"   yaml:"oauth2"`
 	OpenVPN  OpenVPN  `json:"openvpn"  yaml:"openvpn"`
 	Provider Provider `json:"provider" yaml:"provider"`
@@ -134,11 +135,27 @@ type OAuth2Validate struct {
 }
 
 type OAuth2Refresh struct {
-	Secret       types.Secret  `json:"secret"         yaml:"secret"`
-	Expires      time.Duration `json:"expires"        yaml:"expires"`
-	Enabled      bool          `json:"enabled"        yaml:"enabled"`
-	UseSessionID bool          `json:"use-session-id" yaml:"use-session-id"`
-	ValidateUser bool          `json:"validate-user"  yaml:"validate-user"`
+	Secret       types.Secret         `json:"secret"         yaml:"secret"`
+	Expires      time.Duration        `json:"expires"        yaml:"expires"`
+	Enabled      bool                 `json:"enabled"        yaml:"enabled"`
+	UseSessionID bool                 `json:"use-session-id" yaml:"use-session-id"`
+	ValidateUser bool                 `json:"validate-user"  yaml:"validate-user"`
+}
+
+// Storage selects where state that outlives a single request is kept, such
+// as the encrypted refresh tokens. It is not specific to one feature, so
+// other features can share the same backend.
+type Storage struct {
+	Type   string        `json:"type"   yaml:"type"`
+	Valkey StorageValkey `json:"valkey" yaml:"valkey"`
+}
+
+// StorageValkey configures the Valkey or Redis server used with
+// storage.type=valkey.
+type StorageValkey struct {
+	// URL may contain credentials, so it is a secret.
+	URL       types.Secret `json:"url"        yaml:"url"`
+	KeyPrefix string       `json:"key-prefix" yaml:"key-prefix"`
 }
 
 type OpenVPNPassthrough struct {

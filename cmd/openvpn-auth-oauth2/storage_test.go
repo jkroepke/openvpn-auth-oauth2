@@ -1,0 +1,71 @@
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config/types"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testsuite"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/tokenstorage"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestNewTokenStorage(t *testing.T) {
+	t.Parallel()
+
+	newConfig := func(storageType, serverURL string) *config.Config {
+		conf := config.Defaults
+		conf.OAuth2.Refresh.Enabled = true
+		conf.OAuth2.Refresh.Secret = testsuite.Secret
+		conf.OAuth2.Refresh.Expires = time.Hour
+		conf.Storage.Type = storageType
+		conf.Storage.Valkey.URL = types.Secret("redis://" + serverURL)
+
+		return &conf
+	}
+
+	t.Run("memory keeps the reload data", func(t *testing.T) {
+		t.Parallel()
+
+		dataMap := tokenstorage.DataMap{}
+
+		storage, err := newTokenStorage(newConfig(config.StorageTypeMemory, ""), dataMap)
+		require.NoError(t, err)
+
+		t.Cleanup(func() { require.NoError(t, storage.Close()) })
+
+		require.IsType(t, &tokenstorage.InMemory{}, storage)
+		require.NoError(t, storage.Set(context.Background(), "client", "token"))
+		assert.Len(t, dataMap, 1)
+	})
+
+	t.Run("valkey", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+
+		storage, err := newTokenStorage(newConfig(config.StorageTypeValkey, server.Addr()), tokenstorage.DataMap{})
+		require.NoError(t, err)
+
+		t.Cleanup(func() { require.NoError(t, storage.Close()) })
+
+		require.IsType(t, &tokenstorage.Valkey{}, storage)
+		require.NoError(t, storage.Set(context.Background(), "client", "token"))
+		assert.True(t, server.Exists("openvpn-auth-oauth2:refresh:client"))
+	})
+
+	t.Run("valkey unreachable", func(t *testing.T) {
+		t.Parallel()
+
+		server := miniredis.RunT(t)
+		addr := server.Addr()
+		server.Close()
+
+		_, err := newTokenStorage(newConfig(config.StorageTypeValkey, addr), tokenstorage.DataMap{})
+		require.Error(t, err)
+	})
+}
