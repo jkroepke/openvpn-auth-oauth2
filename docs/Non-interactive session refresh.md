@@ -15,10 +15,16 @@ during the initial connection and stores it.
 
 The refresh tokens are stored in an in-memory key-value store and
 [encrypted](Security%20considerations#encryption-of-sensitive-data).
-Each token is tied to either the OpenVPN client ID or OpenVPN session ID.
+Each token is tied to either the OpenVPN client ID or OpenVPN session ID
+(only the session ID with the [Valkey storage](#valkey-storage)).
+To keep them across restarts or share them between OpenVPN servers, see
+[Refresh token storage](#refresh-token-storage).
 
 If a non-interactive login attempt with the refresh token fails against the OIDC provider,
 the system reverts to an interactive login process.
+
+`oauth2.refresh.expires` sets how long the stored token stays usable. It must be at least `5m`; openvpn-auth-oauth2
+refuses to start with a shorter value.
 
 References:
 
@@ -71,6 +77,118 @@ To generate a new secret, utilize `openvpn --genkey auth-token [keyfile]`.
 References:
 
 - https://openvpn.net/community-resources/reference-manual-for-openvpn-2-6/#server-options
+
+# Refresh token storage
+
+`storage.type` selects where the encrypted refresh tokens are stored. The `storage` settings are at the root of the
+configuration, because other features may use the same storage later. Refresh tokens use the keys below
+`<storage.valkey.key-prefix>refresh:`.
+
+| Type               | Survives a restart | Shared between instances | Extra service       |
+|--------------------|--------------------|--------------------------|---------------------|
+| `memory` (default) | no                 | no                       | none                |
+| `valkey`           | yes                | yes                      | Valkey or Redis 6.2+ |
+
+Use `memory` unless you need one of the properties of `valkey`. With `memory`,
+the tokens never leave the process. A restart of openvpn-auth-oauth2 loses them,
+so every client logs in interactively once afterwards.
+
+## Valkey storage
+
+With `valkey`, the refresh tokens are stored on a [Valkey](https://valkey.io/) or
+Redis server. A client can then resume its session non-interactively after a
+restart of openvpn-auth-oauth2 and its OpenVPN server, or on another OpenVPN
+server that shares the storage, for example during a rolling update.
+
+Requirements:
+
+- `oauth2.refresh.use-session-id=true` and `auth-gen-token [lifetime] external-auth` on the OpenVPN server.
+  OpenVPN client IDs start again at 0 after a restart, only session IDs identify a session across restarts and servers.
+- The same `auth-gen-token-secret` on all OpenVPN servers, so each of them accepts the auth-tokens of the others.
+- The same `oauth2.refresh.secret` and `storage.valkey.key-prefix` on all instances that share the
+  tokens. Instances with a different secret or prefix don't see each other's entries.
+- Valkey or Redis 6.2 or later.
+
+Each openvpn-auth-oauth2 instance still talks to exactly one OpenVPN server through its management interface.
+The browser of a user who logs in interactively must reach the instance of the OpenVPN server the client is
+connected to, for example through one `http.baseurl` per server. The shared storage does not change that.
+
+<table>
+<thead><tr><td>env/sysconfig configuration</td></tr></thead>
+<tbody><tr><td>
+
+```ini
+OPENVPN_AUTH_OAUTH2_STORAGE_TYPE=valkey
+OPENVPN_AUTH_OAUTH2_STORAGE_VALKEY_URL=file:///etc/openvpn-auth-oauth2/valkey-url
+OPENVPN_AUTH_OAUTH2_STORAGE_VALKEY_KEY_PREFIX=openvpn-auth-oauth2:
+```
+</td></tr></tbody>
+<thead><tr><td>yaml configuration</td></tr></thead>
+<tbody><tr><td>
+
+```yaml
+oauth2:
+  refresh:
+    enabled: true
+    secret: "..."
+    use-session-id: true
+    validate-user: true
+storage:
+  type: valkey
+  valkey:
+    url: "valkeys://openvpn-auth-oauth2:password@valkey.example.com:6379/0"
+    key-prefix: "openvpn-auth-oauth2:"
+```
+</td></tr></tbody>
+</table>
+
+`storage.valkey.url` has the form `valkey[s]://[[user]:password@]host[:port][/db]`.
+`valkeys://` connects with TLS and verifies the server certificate against the system trust store.
+Don't add `?skip_verify`, it turns the verification off.
+To connect through Sentinel, use the Sentinel addresses and add `?master_set=<name>`, with `&addr=<host:port>` for
+each further Sentinel. The credentials and TLS of the URL apply to the Sentinels and to the master. With TLS, each
+certificate must match the address that is dialed: the Sentinel address from the URL, or the master address that
+Sentinel returns. `redis://`, `rediss://` and `unix://` URLs work as well.
+The URL may contain a password. Like other secrets, it can be read from a file with the `file://` prefix.
+
+openvpn-auth-oauth2 connects to the server at startup and on every configuration reload, and stops if the server is unreachable.
+A configuration reload with an invalid URL is rejected and the running configuration stays active.
+Later, if a request to the server fails or takes longer than 2 seconds, the client falls back to an interactive login.
+openvpn-auth-oauth2 never keeps a local copy of a stored token.
+
+### Trust model
+
+Treat the Valkey server as storage that can be read by others, not as a trusted component:
+
+- **Reading the server** reveals no refresh token or session ID. The values are encrypted with AES-256-GCM under a key
+  derived from `oauth2.refresh.secret`, which never leaves openvpn-auth-oauth2. The keys are an HMAC of the OpenVPN
+  session ID under the same secret.
+- **Moving a value** to the key of another session doesn't work. The key is part of the authenticated data of the
+  encryption, so a value only decrypts under the key it was written for.
+- **Changing the TTL** of a value doesn't extend its life. The expiry is stored inside the encrypted value and checked on
+  every read.
+- **Deleting values** forces an interactive login. It never grants access.
+- **Restoring an older value**, for example from a snapshot after the session was revoked, can't be detected by
+  openvpn-auth-oauth2. With `oauth2.refresh.validate-user=true` (the default), the restored refresh token is checked
+  against the OIDC provider, which rejects it if the session was revoked. With `oauth2.refresh.validate-user=false`,
+  write access to the server is enough to resume any session whose value hasn't expired yet.
+
+Recommendations:
+
+- Keep `oauth2.refresh.validate-user=true`.
+- Use a dedicated Valkey database or server, connect with `valkeys://`, and give openvpn-auth-oauth2 an
+  [ACL user](https://valkey.io/topics/acl/) that may only use its key prefix, for example
+  `user openvpn-auth-oauth2 on >password ~openvpn-auth-oauth2:* +get +set +getdel +del +hello +ping`.
+  Add `+select` if the URL names a database other than 0.
+- Restrict network access to the server to the openvpn-auth-oauth2 instances.
+
+### Shared Signals
+
+With [Shared Signals](Shared%20Signals), a `session-revoked` event deletes the stored refresh token of the session.
+To find the session, openvpn-auth-oauth2 uses its in-memory session registry, which isn't shared between instances.
+An event for a session that is currently disconnected and was last connected to another instance doesn't find the
+stored token. With `oauth2.refresh.validate-user=true`, the OIDC provider rejects the refresh token of the revoked
+session at the next reconnect, so the client has to log in interactively.
 
 # Relationship between reneg-sec and auth-gen-token
 

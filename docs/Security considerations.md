@@ -16,6 +16,10 @@ This approach provides:
 Refresh tokens use a random 96-bit nonce. An encryption key must not protect
 more than `2^32` of these messages.
 
+With a [Valkey refresh token storage](Non-interactive%20session%20refresh#valkey-storage),
+the encrypted refresh tokens leave the process. See its
+[trust model](Non-interactive%20session%20refresh#trust-model).
+
 State parameters must stay short, because OpenVPN limits the length of the
 authentication URL. Their nonce is the 32-bit issue time followed by 64 random
 bits, so the time needs no extra bytes. Such a nonce can only repeat within the
