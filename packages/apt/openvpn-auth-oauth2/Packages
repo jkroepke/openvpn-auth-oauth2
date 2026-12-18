@@ -2596,3 +2596,39 @@ SHA512: 028727188f14436bec15b404d0da1ecafe33ed6247488788c164a12e550f0ab778f38f58
 Homepage: https://github.com/jkroepke/openvpn-auth-oauth2
 Description: openvpn-auth-oauth2 is a management client for OpenVPN that handles the authentication of connecting users against OIDC providers like Azure AD or Keycloak.
 
+Package: openvpn-auth-oauth2
+Architecture: amd64
+Version: 2.4.1
+Priority: optional
+Section: net
+Maintainer: Jan-Otto Kröpke <github@jkroepke.de>
+Installed-Size: 36277
+Provides: openvpn-auth-oauth2
+Recommends: openvpn
+Filename: openvpn-auth-oauth2/releases/download/v2.4.1/openvpn-auth-oauth2_2.4.1_linux_amd64.deb
+Size: 12092588
+MD5sum: 6a4c90d8037c6ce411896d1d155259c3
+SHA1: 18d714a1178941ac3aee2d776a0312be96accfb8
+SHA256: 009ff91e1afd0246c5b077e8d410748df9dd4291b6b1660b21b417a5adbf7481
+SHA512: 94bf44d34e8884e1d584f27fb64f669913ae6db93077919c429b3e92525dfa9cbc163b2bd3d4cbbbe7f340a3def55dfe5b779cbce459e50d39553b413ff11704
+Homepage: https://github.com/jkroepke/openvpn-auth-oauth2
+Description: openvpn-auth-oauth2 is a management client for OpenVPN that handles the authentication of connecting users against OIDC providers like Azure AD or Keycloak.
+
+Package: openvpn-auth-oauth2
+Architecture: arm64
+Version: 2.4.1
+Priority: optional
+Section: net
+Maintainer: Jan-Otto Kröpke <github@jkroepke.de>
+Installed-Size: 34217
+Provides: openvpn-auth-oauth2
+Recommends: openvpn
+Filename: openvpn-auth-oauth2/releases/download/v2.4.1/openvpn-auth-oauth2_2.4.1_linux_arm64.deb
+Size: 10946126
+MD5sum: 27b060914c7a02c495cc6144d31d1695
+SHA1: 2c0d56e6e8c218d7e154fb59d6ac347a474c7fc8
+SHA256: 3240402ae549566cb95a265469e3005601bdcee7ea3ca7f659a9a3e70893cd90
+SHA512: 510e5a819f116cc1d69bc09a02d81ca2930b76010553071f1f857c9c260a00349559914c64cf85405a37b153a1652940cfdc168bb164002860a122a1c70a8441
+Homepage: https://github.com/jkroepke/openvpn-auth-oauth2
+Description: openvpn-auth-oauth2 is a management client for OpenVPN that handles the authentication of connecting users against OIDC providers like Azure AD or Keycloak.
+
