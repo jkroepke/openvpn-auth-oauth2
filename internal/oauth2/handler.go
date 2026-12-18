@@ -49,7 +49,7 @@ func (c *Client) OAuth2Start() http.Handler {
 		// check if request has a state GET parameter generated state.New.
 		encryptedOIDCState := r.URL.Query().Get("state")
 		if encryptedOIDCState == "" {
-			w.WriteHeader(http.StatusBadRequest)
+			c.writeHTTPError(ctx, w, c.logger, http.StatusBadRequest, "Bad Request", "state is empty")
 
 			return
 		}
@@ -57,8 +57,7 @@ func (c *Client) OAuth2Start() http.Handler {
 		// decode the state GET parameter
 		session, err := c.decryptState(encryptedOIDCState)
 		if err != nil {
-			c.logger.LogAttrs(ctx, slog.LevelWarn, "invalid state: "+err.Error())
-			w.WriteHeader(http.StatusBadRequest)
+			c.writeHTTPError(ctx, w, c.logger, http.StatusBadRequest, "Invalid State", err.Error())
 
 			return
 		}
