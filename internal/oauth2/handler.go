@@ -855,7 +855,7 @@ func (c *Client) writeHTTPErrorPage(
 	hex.Encode(errorIDBuffer[:], errorIDHash[:])
 	errorID := string(errorIDBuffer[:])
 
-	logger.LogAttrs(ctx, level, logMessage, slog.String("error_id", errorID))
+	logger.LogAttrs(ctx, level, logMessage, slog.String("error_id", errorID)) //nolint:gosec // slog handlers escape the message
 	w.WriteHeader(httpCode)
 
 	err := c.conf.HTTP.Template.Execute(w, map[string]string{
