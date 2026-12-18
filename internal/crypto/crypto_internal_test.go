@@ -42,7 +42,7 @@ func timedCiphertext(t *testing.T, cipher *Cipher, issued time.Time, payload str
 
 	binary.BigEndian.PutUint32(nonce[:], uint32(issued.Unix())) //nolint:gosec // Unix seconds fit until 2106
 
-	return base64.RawURLEncoding.EncodeToString(cipher.timedAEAD.Seal(nonce[:], nonce[:], []byte(payload), nil))
+	return base64.RawURLEncoding.EncodeToString(cipher.timedAEAD.Seal(nonce[:], nonce[:], []byte(payload), nil)) //nolint:gosec // test fixture with a chosen issue time
 }
 
 func TestDecryptWithTimeValidatesIssued(t *testing.T) {
