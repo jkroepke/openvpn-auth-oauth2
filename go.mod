@@ -3,7 +3,7 @@ module github.com/jkroepke/openvpn-auth-oauth2/v2
 go 1.27.5
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/containerd/errdefs v1.0.0
 	github.com/go-jose/go-jose/v4 v4.1.9
