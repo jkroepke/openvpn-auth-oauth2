@@ -41,7 +41,11 @@ func newTokenEndpoint(t *testing.T) *tokenEndpoint {
 		endpoint.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "ssf-access-token", "token_type": "Bearer", "expires_in": 300})
+
+		body := map[string]any{"access_token": "ssf-access-token", "token_type": "Bearer", "expires_in": 300}
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
 	}))
 	t.Cleanup(endpoint.server.Close)
 
