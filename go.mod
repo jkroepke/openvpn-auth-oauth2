@@ -12,7 +12,7 @@ require (
 	github.com/moby/moby/client v0.6.4
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
-	github.com/valkey-io/valkey-go v1.0.80
+	github.com/valkey-io/valkey-go v1.0.81
 	github.com/zitadel/oidc/v3 v3.53.2
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.63.0
