@@ -668,10 +668,12 @@ func TestHandler(t *testing.T) {
 
 			reqErrCh := make(chan error, 1)
 
+			var startBody []byte
+
 			go func() {
 				var err error
 
-				resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, urlPath, header, http.NoBody) //nolint:bodyclose
+				resp, startBody, err = suite.DoHTTPRequest(t, http.MethodGet, urlPath, header, http.NoBody) //nolint:bodyclose
 
 				reqErrCh <- err
 			}()
@@ -690,6 +692,8 @@ func TestHandler(t *testing.T) {
 
 			if tc.state == (state.State{}) {
 				require.Equal(t, http.StatusBadRequest, resp.StatusCode, suite.Logs())
+				// Expired or broken sign-in links must render the error page, not an empty body.
+				require.Contains(t, string(startBody), `<div id="errorID">`, suite.Logs())
 
 				return
 			}
