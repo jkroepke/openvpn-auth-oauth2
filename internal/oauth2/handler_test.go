@@ -784,6 +784,8 @@ func TestHandler(t *testing.T) {
 			switch {
 			case clientConfigSelectorActive:
 				require.Contains(t, string(body), "Please select your client configuration profile")
+				// The selector waits for the user; it must not close itself like the success page.
+				require.NotContains(t, string(body), "window.close", "profile selector must not close itself")
 
 				reInput := regexp.MustCompile(`type="(?:hidden|submit)" name="([^"]+)" value="([^"]+)">`)
 
@@ -848,6 +850,7 @@ func TestHandler(t *testing.T) {
 				require.Contains(t, string(body), "Permission is hereby granted")
 			default:
 				require.Contains(t, string(body), "Access granted")
+				require.Contains(t, string(body), "window.close", "success page should close itself")
 			}
 
 			entries := suite.GetSessionRegistry().Lookup(sessionregistry.Identity{
