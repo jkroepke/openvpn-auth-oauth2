@@ -12,6 +12,9 @@ import (
 // common name of the client certificate.
 const certificateCommonNameEnv = "common_name"
 
+// usernameEnv is the environment variable holding the username sent by the client.
+const usernameEnv = "username"
+
 type Client struct {
 	Reason     string
 	IPAddr     string
@@ -27,9 +30,13 @@ type Client struct {
 	SessionID             string
 	SessionState          string
 	IvSSO                 string
-	KID                   uint64
-	CID                   uint64
-	UsernameIsDefined     int
+	// DuplicateEnv is the first security-relevant environment variable that
+	// appeared more than once in the message. OpenVPN never sends a variable
+	// twice, so a non-empty value means the message must not be trusted.
+	DuplicateEnv      string
+	KID               uint64
+	CID               uint64
+	UsernameIsDefined int
 }
 
 // NewClient parses a multi-line message from the OpenVPN management interface
@@ -49,6 +56,7 @@ func NewClient(conf *config.Config, message string) (Client, error) { //nolint:c
 
 	ok := true
 	clientMessage := message
+	seen := make(map[string]struct{}, 8)
 
 	for ok {
 		line, clientMessage, ok = strings.Cut(clientMessage, "\r\n")
@@ -57,7 +65,13 @@ func NewClient(conf *config.Config, message string) (Client, error) { //nolint:c
 		switch {
 		case strings.HasPrefix(line, ">CLIENT:ENV,"):
 			envKey, envValue := parseClientEnv(line)
-			if envKey == "" || envValue == "" {
+			if envKey == "" {
+				continue
+			}
+
+			client.trackDuplicateEnv(conf, seen, envKey)
+
+			if envValue == "" {
 				continue
 			}
 
@@ -72,7 +86,7 @@ func NewClient(conf *config.Config, message string) (Client, error) { //nolint:c
 				client.IPPort = envValue
 			case conf.OpenVPN.CommonName.EnvironmentVariableName:
 				client.CommonName = envValue
-				if conf.OpenVPN.CommonName.EnvironmentVariableName == "username" {
+				if conf.OpenVPN.CommonName.EnvironmentVariableName == usernameEnv {
 					client.UsernameIsDefined = 1
 				}
 			case "IV_SSO":
@@ -81,7 +95,7 @@ func NewClient(conf *config.Config, message string) (Client, error) { //nolint:c
 				client.SessionID = envValue
 			case "session_state":
 				client.SessionState = envValue
-			case "username":
+			case usernameEnv:
 				client.UsernameIsDefined = 1
 			}
 		case client.Reason == "" && isClientReason(line):
@@ -155,4 +169,29 @@ func isClientReason(line string) bool {
 		strings.HasPrefix(line, ">CLIENT:DISCONNECT") ||
 		strings.HasPrefix(line, ">CLIENT:ESTABLISHED") ||
 		strings.HasPrefix(line, ">CLIENT:CR_RESPONSE")
+}
+
+// isSecurityRelevantEnv reports whether the value of the environment variable
+// key decides who the client is or how it is authenticated.
+func isSecurityRelevantEnv(conf *config.Config, key string) bool {
+	switch key {
+	case certificateCommonNameEnv, usernameEnv, "untrusted_ip", "untrusted_ip6", "untrusted_port", "session_id", "session_state":
+		return true
+	default:
+		return key == conf.OpenVPN.CommonName.EnvironmentVariableName
+	}
+}
+
+// trackDuplicateEnv records the first security-relevant environment variable
+// that appears more than once in DuplicateEnv.
+func (client *Client) trackDuplicateEnv(conf *config.Config, seen map[string]struct{}, key string) {
+	if client.DuplicateEnv != "" || !isSecurityRelevantEnv(conf, key) {
+		return
+	}
+
+	if _, ok := seen[key]; ok {
+		client.DuplicateEnv = key
+	}
+
+	seen[key] = struct{}{}
 }

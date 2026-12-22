@@ -42,6 +42,39 @@ func TestNewClientConnection(t *testing.T) {
 			"",
 		},
 		{
+			// OpenVPN never sends a variable twice; see issue #1370.
+			"client CONNECT duplicate common_name",
+			config.Defaults,
+			[]string{
+				">CLIENT:CONNECT,0,1",
+				">CLIENT:ENV,common_name=common_name",
+				">CLIENT:ENV,IV_SSO=webauth",
+				">CLIENT:ENV,common_name=forged",
+				">CLIENT:ENV,END",
+			},
+			connection.Client{
+				CID: 0, KID: 1, Reason: "CONNECT", CommonName: "forged", CertificateCommonName: "forged",
+				IvSSO: "webauth", DuplicateEnv: "common_name",
+			},
+			"",
+		},
+		{
+			"client CONNECT duplicate empty username",
+			config.Defaults,
+			[]string{
+				">CLIENT:CONNECT,0,1",
+				">CLIENT:ENV,common_name=common_name",
+				">CLIENT:ENV,username=",
+				">CLIENT:ENV,username=user",
+				">CLIENT:ENV,END",
+			},
+			connection.Client{
+				CID: 0, KID: 1, Reason: "CONNECT", CommonName: "common_name", CertificateCommonName: "common_name",
+				UsernameIsDefined: 1, DuplicateEnv: "username",
+			},
+			"",
+		},
+		{
 			"client CONNECT ipv6",
 			config.Defaults,
 			[]string{
