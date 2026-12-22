@@ -64,4 +64,6 @@ Authentication decision commands are reserved for openvpn-auth-oauth2 because th
 
 The debug command `test` is also rejected. Its output has no terminating `END` line, so it would block the management connection.
 
+openvpn-auth-oauth2 reads the command name the way OpenVPN does, after removing quotes, backslash escapes and control characters, so `"client-auth-nt"` is rejected as well. Lines that OpenVPN would not run as a command, such as comments starting with `#` or `;`, are rejected too, because OpenVPN does not answer them.
+
 If a client sends a reserved command, openvpn-auth-oauth2 will respond with "ERROR: command not allowed" and log a warning message. Use a Unix socket with restrictive filesystem permissions, or otherwise restrict the listener to trusted administrator clients only. This is especially important when no pass-through password is configured.

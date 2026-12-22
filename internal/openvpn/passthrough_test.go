@@ -178,6 +178,17 @@ func TestPassThroughFull(t *testing.T) {
 				passThroughConn.SendAndExpectMessage(t, "client-pending-auth 1 2 msg 10", "ERROR: command not allowed")
 				passThroughConn.SendAndExpectMessage(t, "test 5", "ERROR: command not allowed")
 
+				// OpenVPN strips quotes, backslash escapes and control characters
+				// before it looks at the command name.
+				passThroughConn.SendAndExpectMessage(t, `"client-auth-nt" 1 2`, "ERROR: command not allowed")
+				passThroughConn.SendAndExpectMessage(t, `'client-deny' 1 2 reason`, "ERROR: command not allowed")
+				passThroughConn.SendAndExpectMessage(t, "client\x01-auth-nt 1 2", "ERROR: command not allowed")
+				passThroughConn.SendAndExpectMessage(t, `"test" 5`, "ERROR: command not allowed")
+
+				// OpenVPN does not answer a comment, so it is not forwarded.
+				passThroughConn.SendAndExpectMessage(t, "# client-auth-nt 1 2", "ERROR: command not allowed")
+				passThroughConn.SendAndExpectMessage(t, `client\-auth-nt 1 2`, "ERROR: command not allowed")
+
 				// client-kill 1
 				forwardPassThroughCommand(t, suite, passThroughConn, "client-kill 1", "ERROR: client-kill command failed")
 
