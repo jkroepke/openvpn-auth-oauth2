@@ -88,13 +88,23 @@ func (c *Client) loadClientConfig(
 }
 
 func (c *Client) applyUsernameConfig(clientConfig []string, client state.ClientIdentifier, username string) []string {
+	if c.conf.OpenVPN.OverrideUsername {
+		// The resolved username is available on every path, including
+		// non-interactive reconnects with oauth2.refresh.validate-user=false,
+		// where it comes from the stored refresh state. An empty
+		// override-username would clear the username OpenVPN already has.
+		if username != "" {
+			clientConfig = append(clientConfig, fmt.Sprintf(`override-username %q`, username))
+		}
+
+		return clientConfig
+	}
+
 	if !c.conf.OAuth2.Refresh.ValidateUser && !c.conf.OpenVPN.EnforceUniqueUser {
 		return clientConfig
 	}
 
-	if c.conf.OpenVPN.OverrideUsername {
-		clientConfig = append(clientConfig, fmt.Sprintf(`override-username %q`, username))
-	} else if c.conf.OpenVPN.AuthTokenUser && client.UsernameIsDefined == 0 {
+	if c.conf.OpenVPN.AuthTokenUser && client.UsernameIsDefined == 0 {
 		if len(username) == 0 {
 			username = "username"
 		}
