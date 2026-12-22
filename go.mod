@@ -13,7 +13,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/valkey-io/valkey-go v1.0.81
-	github.com/zitadel/oidc/v3 v3.55.1
+	github.com/zitadel/oidc/v3 v3.56.0
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
