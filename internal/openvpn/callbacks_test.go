@@ -474,3 +474,65 @@ func TestAcceptAndDenyClientRecordMetrics(t *testing.T) {
 		t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
 	}
 }
+
+func TestAcceptClientOverrideUsernameWithoutValidateUser(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		username string
+		expected string
+	}{
+		{name: "username", username: "alice", expected: "client-auth 10 2\r\noverride-username \"alice\"\r\nEND"},
+		{name: "empty username", username: "", expected: "client-auth-nt 10 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			conf := config.Defaults
+			conf.OAuth2.Refresh.ValidateUser = false
+			conf.OpenVPN.EnforceUniqueUser = false
+			conf.OpenVPN.OverrideUsername = true
+
+			suite := testsuite.New(&conf)
+			errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
+			openVPNClient := suite.GetOpenVPNClient()
+
+			suite.ExpectVersionAndReleaseHold(t)
+
+			acceptDone := make(chan error, 1)
+			go func() {
+				acceptDone <- openVPNClient.AcceptClient(
+					ctx,
+					suite.GetLogger(),
+					state.ClientIdentifier{CID: 10, KID: 2},
+					tc.username,
+				)
+			}()
+
+			suite.ExpectMessage(t, tc.expected)
+			suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+
+			select {
+			case err := <-acceptDone:
+				require.NoError(t, err)
+			case <-time.After(time.Second):
+				t.Fatalf("timeout waiting for AcceptClient. Logs:\n\n%s", suite.Logs())
+			}
+
+			require.NoError(t, suite.GetManagementInterfaceConn().Close())
+
+			select {
+			case err := <-errOpenVPNClientCh:
+				if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+					require.NoError(t, err)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+			}
+		})
+	}
+}
