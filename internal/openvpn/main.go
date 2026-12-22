@@ -99,12 +99,11 @@ func (c *Client) Connect(ctx context.Context) error {
 	defer c.Shutdown(ctx)
 
 	errChMessages := make(chan error, 1)
-	errChClients := make(chan error, 1)
 	errChCommands := make(chan error, 1)
 	errChPassThrough := make(chan error, 1)
 
 	go c.handleMessages(ctx, errChMessages)
-	go c.handleClients(ctx, errChClients)
+	go c.handleClients(ctx)
 	go c.handleCommands(ctx, errChCommands)
 
 	c.logger.LogAttrs(ctx, slog.LevelInfo, "connection to OpenVPN management interface established")
@@ -137,10 +136,6 @@ func (c *Client) Connect(ctx context.Context) error {
 
 		if err != nil {
 			err = fmt.Errorf("error handling messages: %w", err)
-		}
-	case err = <-errChClients:
-		if err != nil {
-			err = fmt.Errorf("error handling clients: %w", err)
 		}
 	case err = <-errChCommands:
 		if err != nil {

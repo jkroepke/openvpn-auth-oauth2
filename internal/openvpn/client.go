@@ -32,7 +32,7 @@ const (
 	usernameEnv = "username"
 )
 
-func (c *Client) processClient(ctx context.Context, client connection.Client) error {
+func (c *Client) processClient(ctx context.Context, client connection.Client) {
 	logger := slog.New(c.logger.Handler().WithAttrs([]slog.Attr{
 		slog.String("ip", client.IPAddr+":"+client.IPPort),
 		slog.Uint64("cid", client.CID),
@@ -52,7 +52,7 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) er
 			logger.LogAttrs(ctx, slog.LevelInfo, "client re-authentication not enabled")
 			c.DenyClient(ctx, logger, state.ClientIdentifier{CID: client.CID, KID: client.KID}, deny.ReAuthenticationDisabled)
 
-			return nil
+			return
 		}
 
 		fallthrough
@@ -62,11 +62,16 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) er
 		c.clientEstablished(ctx, logger, client)
 	case "DISCONNECT":
 		c.clientDisconnect(ctx, logger, client)
+	case "CR_RESPONSE":
+		// OpenVPN forwards a CR_RESPONSE control message from any client with
+		// an established TLS session, whatever its authentication state.
+		// openvpn-auth-oauth2 never sends CR_TEXT, so there is nothing to answer.
+		logger.LogAttrs(ctx, slog.LevelDebug, "ignoring client challenge response")
 	default:
-		return fmt.Errorf("%w: %s", ErrUnknownClientReason, client.Reason)
+		// Client events are triggered by remote VPN clients. An event we do
+		// not know must never end the management connection.
+		logger.LogAttrs(ctx, slog.LevelWarn, "ignoring client event with unknown reason")
 	}
-
-	return nil
 }
 
 // handleClientAuthentication holds the shared authentication logic for CONNECT and REAUTH events.

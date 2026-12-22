@@ -294,11 +294,35 @@ func TestClientFull(t *testing.T) {
 				conf.OpenVPN.Bypass = config.OpenVPNBypass{CommonNames: types.RegexpSlice{regexp.MustCompile(`^bypass$`)}}
 				conf.OpenVPN.Password = testsuite.Password
 
+				conf.OpenVPN.AuthTokenUser = false
+
 				return conf
 			}(),
-			">CLIENT:CONNECT1,0,1\r\n>CLIENT:ENV,common_name=bypass\r\n>CLIENT:ENV,END\r\n",
-			"",
-			openvpn.ErrUnknownClientReason,
+			// An unknown reason is logged and ignored; the next event is still processed.
+			">CLIENT:CONNECT1,0,1\r\n>CLIENT:ENV,common_name=bypass\r\n>CLIENT:ENV,END\r\n" +
+				">CLIENT:CONNECT,0,1\r\n>CLIENT:ENV,common_name=bypass\r\n>CLIENT:ENV,END\r\n",
+			"client-auth-nt 0 1",
+			nil,
+		},
+		{
+			// Any client with a TLS session can send a CR_RESPONSE, even before it
+			// is authenticated. It must not end the management connection.
+			"client cr-response is ignored",
+			func() config.Config {
+				conf := config.Defaults
+				conf.HTTP.BaseURL = types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}}
+				conf.HTTP.Secret = testsuite.Secret
+				conf.OpenVPN.CommonName.EnvironmentVariableName = config.CommonName
+				conf.OpenVPN.Bypass = config.OpenVPNBypass{CommonNames: types.RegexpSlice{regexp.MustCompile(`^bypass$`)}}
+				conf.OpenVPN.Password = testsuite.Password
+				conf.OpenVPN.AuthTokenUser = false
+
+				return conf
+			}(),
+			">CLIENT:CR_RESPONSE,0,1,eA==\r\n>CLIENT:ENV,common_name=test\r\n>CLIENT:ENV,END\r\n" +
+				">CLIENT:CONNECT,0,1\r\n>CLIENT:ENV,common_name=bypass\r\n>CLIENT:ENV,END\r\n",
+			"client-auth-nt 0 1",
+			nil,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

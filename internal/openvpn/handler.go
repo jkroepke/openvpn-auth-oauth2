@@ -243,25 +243,16 @@ func (c *Client) handleClientMessage(ctx context.Context, message string) error 
 }
 
 // handleClients receives new messages from clientsCh and processes them.
-func (c *Client) handleClients(ctx context.Context, errCh chan<- error) {
+func (c *Client) handleClients(ctx context.Context) {
 	clientJobs := make([]chan connection.Client, clientWorkerCount)
 
-	var (
-		wg      sync.WaitGroup
-		errOnce sync.Once
-	)
-
-	reportErr := func(err error) {
-		errOnce.Do(func() {
-			errCh <- err
-		})
-	}
+	var wg sync.WaitGroup
 
 	for i := range clientJobs {
 		clientJobs[i] = make(chan connection.Client, clientWorkerQueueSize)
 
 		wg.Go(func() {
-			c.handleClientWorker(ctx, clientJobs[i], reportErr)
+			c.handleClientWorker(ctx, clientJobs[i])
 		})
 	}
 
@@ -298,7 +289,10 @@ func (c *Client) handleClients(ctx context.Context, errCh chan<- error) {
 	}
 }
 
-func (c *Client) handleClientWorker(ctx context.Context, clients <-chan connection.Client, reportErr func(error)) {
+// handleClientWorker processes the client events of one worker queue. Client
+// events are triggered by remote VPN clients, so processing one never ends the
+// management connection.
+func (c *Client) handleClientWorker(ctx context.Context, clients <-chan connection.Client) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -310,11 +304,7 @@ func (c *Client) handleClientWorker(ctx context.Context, clients <-chan connecti
 
 			c.metrics.ClientDequeued()
 
-			if err := c.processClient(ctx, client); err != nil {
-				reportErr(err)
-
-				return
-			}
+			c.processClient(ctx, client)
 		}
 	}
 }
