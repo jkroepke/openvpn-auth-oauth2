@@ -305,6 +305,24 @@ func TestClientFull(t *testing.T) {
 			nil,
 		},
 		{
+			// A repeated common_name must not satisfy a bypass rule (issue #1370).
+			"client duplicate common_name is denied",
+			func() config.Config {
+				conf := config.Defaults
+				conf.HTTP.BaseURL = types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}}
+				conf.HTTP.Secret = testsuite.Secret
+				conf.OpenVPN.CommonName.EnvironmentVariableName = config.CommonName
+				conf.OpenVPN.Bypass = config.OpenVPNBypass{CommonNames: types.RegexpSlice{regexp.MustCompile(`^bypass$`)}}
+				conf.OpenVPN.Password = testsuite.Password
+				conf.OpenVPN.AuthTokenUser = false
+
+				return conf
+			}(),
+			">CLIENT:CONNECT,0,1\r\n>CLIENT:ENV,common_name=client\r\n>CLIENT:ENV,common_name=bypass\r\n>CLIENT:ENV,END\r\n",
+			`client-deny 0 1 "client rejected"`,
+			nil,
+		},
+		{
 			// Any client with a TLS session can send a CR_RESPONSE, even before it
 			// is authenticated. It must not end the management connection.
 			"client cr-response is ignored",

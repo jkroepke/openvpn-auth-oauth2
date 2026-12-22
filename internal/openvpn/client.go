@@ -46,6 +46,12 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
+	if client.DuplicateEnv != "" {
+		c.rejectDuplicateEnv(ctx, logger, client)
+
+		return
+	}
+
 	switch client.Reason {
 	case "REAUTH":
 		if !c.conf.OpenVPN.ReAuthentication {
@@ -71,6 +77,20 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) {
 		// Client events are triggered by remote VPN clients. An event we do
 		// not know must never end the management connection.
 		logger.LogAttrs(ctx, slog.LevelWarn, "ignoring client event with unknown reason")
+	}
+}
+
+// rejectDuplicateEnv handles a client event in which a security-relevant
+// environment variable appeared more than once. OpenVPN never sends that, so
+// the values cannot be trusted: an authentication request is denied and any
+// other event is ignored.
+func (c *Client) rejectDuplicateEnv(ctx context.Context, logger *slog.Logger, client connection.Client) {
+	logger.LogAttrs(ctx, slog.LevelWarn, "client event with duplicate environment variable rejected",
+		slog.String("env", client.DuplicateEnv),
+	)
+
+	if client.Reason == "CONNECT" || client.Reason == "REAUTH" {
+		c.DenyClient(ctx, logger, state.ClientIdentifier{CID: client.CID, KID: client.KID}, deny.ClientRejected)
 	}
 }
 
