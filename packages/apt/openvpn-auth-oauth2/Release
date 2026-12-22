@@ -1,18 +1,18 @@
 Acquire-By-Hash: yes
 Architectures: amd64 arm64
-Date: Fri, 18 Dec 2026 18:16:47 +0000
+Date: Tue, 22 Dec 2026 19:24:43 +0000
 Description: openvpn-auth-oauth2 from jkroepke/openvpn-auth-oauth2
 Label: openvpn-auth-oauth2
 Origin: jkroepke
 MD5Sum:
- 6bd02f50130564eed0ade9f3a9c5a473           126928 Packages
- 521cad9403edd957319ebed23ef14b3b            24156 Packages.xz
+ e274a36867b28310425a2f437d824122           128642 Packages
+ b247e69ca77c05ec6f40fa38033d1cd5            24464 Packages.xz
 SHA1:
- a92c4db8f44472fc5e56d27371363092d47df038           126928 Packages
- 0d8058164e21988260a28fa2ddd43001b9050bc1            24156 Packages.xz
+ 841bd9a06027b3d9268cfdbd1f2f85c76b073d5f           128642 Packages
+ cf6c7db508007d7653ec63a5814ee50dffddb81b            24464 Packages.xz
 SHA256:
- 10629f26570096e1b7ce9582f4b38ee2c3473ae88d078582edbe0f2fe595d2b0           126928 Packages
- 8e0bdd4a6842d0b0e82cd0b4ed5010cdd5803ac31a6b2f109c81079a3ea2096a            24156 Packages.xz
+ e7ed04b1e79abeb397053c3fc2765f90225af08dbcb722f5998ebda3a44c491c           128642 Packages
+ 538505833833b68f6d96eacec76d347ac0af30c08a3debf26b189104fe3ddfe0            24464 Packages.xz
 SHA512:
- a53c7fa38cb180e013f50906abaaa892e65c4d7235022e2d0de2d3d424d24bed1f1b32749aa0c2a322e095309200259834e2beb89c60b2554ed2bccb87153b49           126928 Packages
- 125a103fecf45cd96bf72d2dfeefc31b3fd35cc61692abe67c5111a5ce01b26054e3f9f506448b79beda13b85ba9ebe414383c6101535fabbfb9969d58614a15            24156 Packages.xz
+ 2bfc9c21b1c75bb404c10e39a6e5f4d1c045cb4714f32229f9ac70ba8d116f92a720f56189dcb31d61adf94c4b83ea6533a8ce31c6bc254f34f1d3717db6272b           128642 Packages
+ 178f8ffcef27bcda43ab005afd46e256a9de6d93840c814614a83b585dc9bd144c5d765b10cadc7ae59b8370f5c29a1a3385e743b0352743f87253333b063eba            24464 Packages.xz
