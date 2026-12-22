@@ -245,7 +245,10 @@ func passThroughCommandReserved(commandName string) bool {
 	switch strings.ToLower(commandName) {
 	// OpenVPN's debug command "test" prints lines without a terminating END,
 	// which would block the management message stream.
-	case "client-auth", "client-auth-nt", "client-deny", "client-pending-auth", "test":
+	// "env-filter" applies to openvpn-auth-oauth2's own management connection.
+	// With a level above 0, OpenVPN prints the client's peer-info and drops the
+	// real common_name, so a client could choose its common_name.
+	case "client-auth", "client-auth-nt", "client-deny", "client-pending-auth", "env-filter", "test":
 		return true
 	default:
 		return false

@@ -177,6 +177,8 @@ func TestPassThroughFull(t *testing.T) {
 				passThroughConn.SendAndExpectMessage(t, "client-deny 1 2 reason", "ERROR: command not allowed")
 				passThroughConn.SendAndExpectMessage(t, "client-pending-auth 1 2 msg 10", "ERROR: command not allowed")
 				passThroughConn.SendAndExpectMessage(t, "test 5", "ERROR: command not allowed")
+				passThroughConn.SendAndExpectMessage(t, "env-filter 1", "ERROR: command not allowed")
+				passThroughConn.SendAndExpectMessage(t, `"env-filter" 2`, "ERROR: command not allowed")
 
 				// OpenVPN strips quotes, backslash escapes and control characters
 				// before it looks at the command name.
