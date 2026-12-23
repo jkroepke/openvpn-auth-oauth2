@@ -121,15 +121,13 @@ func TestClientAuthenticationEventsKeepSameClientOrder(t *testing.T) {
 
 	oauth2Client.release()
 
+	// The second CONNECT for client 1 replaced the first authentication, so
+	// the first event gets no sign-in link.
 	auth, err := readOpenVPNManagementLine(t, suite, time.Second)
-	require.NoError(t, err, suite.Logs())
-	require.Contains(t, auth, `client-pending-auth 1 1 "WEB_AUTH::`, suite.Logs())
-	suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
-
-	auth, err = readOpenVPNManagementLine(t, suite, time.Second)
 	require.NoError(t, err, suite.Logs())
 	require.Contains(t, auth, `client-pending-auth 1 2 "WEB_AUTH::`, suite.Logs())
 	suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
+	require.Contains(t, suite.Logs(), "skipping stale event")
 }
 
 func TestSilentAuthenticationEnforcesUniqueUser(t *testing.T) {
@@ -313,7 +311,7 @@ func (c *blockingRefreshOAuth2Client) ClientDisconnect(context.Context, *slog.Lo
 }
 
 func (c *blockingRefreshOAuth2Client) EncryptState(state.State) (state.EncryptedState, error) {
-	return "state", nil
+	return "c3RhdGU", nil // any valid raw URL-base64 text
 }
 
 func (c *blockingRefreshOAuth2Client) release() {

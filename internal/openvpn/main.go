@@ -49,6 +49,8 @@ func New(logger *slog.Logger, conf *config.Config, appMetrics *metrics.Metrics) 
 		commandsCh:        make(chan string, 10),
 		passThroughCh:     make(chan string, 10),
 		shutdownCh:        make(chan struct{}),
+		// A sign-in link is valid for openvpn.auth-pending-timeout.
+		pendingAuth: newPendingAuthTable(conf.OpenVPN.AuthPendingTimeout + time.Minute),
 	}
 
 	client.commandsBuffer.Grow(512)
@@ -281,13 +283,18 @@ func (c *Client) Shutdown(ctx context.Context) {
 // validation. A rejected command returns the raw response together with a
 // [ManagementCommandError].
 func (c *Client) SendCommand(ctx context.Context, cmd string, passthrough bool) (string, error) {
-	return c.sendCommandResponses(ctx, cmd, passthrough, 1)
+	return c.sendCommandResponses(ctx, cmd, passthrough, 1, nil)
 }
 
 // sendCommandResponses sends cmd and waits for the given number of responses
 // from OpenVPN. The management commands state, log and echo with two
 // parameters answer twice. The responses are joined by CR LF.
-func (c *Client) sendCommandResponses(ctx context.Context, cmd string, passthrough bool, responses int) (string, error) {
+//
+// precheck, if not nil, runs after the command lock is taken, right before cmd
+// is queued for writing. If it returns an error, cmd is not sent.
+func (c *Client) sendCommandResponses(
+	ctx context.Context, cmd string, passthrough bool, responses int, precheck func() error,
+) (string, error) {
 	if cmd == "\x00" || c.closed.Load() == 1 {
 		return "", nil
 	}
@@ -309,7 +316,7 @@ func (c *Client) sendCommandResponses(ctx context.Context, cmd string, passthrou
 		return "", ErrConnectionTerminated
 	}
 
-	if err := c.enqueueCommand(ctx, cmd); err != nil {
+	if err := c.enqueueCommand(ctx, cmd, precheck); err != nil {
 		return "", fmt.Errorf("command error '%s': %w", commandName, err)
 	}
 
@@ -366,9 +373,15 @@ func (c *Client) waitForCommandLock(ctx context.Context) error {
 	}
 }
 
-func (c *Client) enqueueCommand(ctx context.Context, cmd string) error {
+func (c *Client) enqueueCommand(ctx context.Context, cmd string, precheck func() error) error {
 	if err := checkManagementCommand(cmd); err != nil {
 		return err
+	}
+
+	if precheck != nil {
+		if err := precheck(); err != nil {
+			return err
+		}
 	}
 
 	if err := ctx.Err(); err != nil {

@@ -70,6 +70,13 @@ func TestState(t *testing.T) {
 
 			token.Nonce = ""
 
+			binding, err := state.BindingOf(encryptedToken)
+			require.NoError(t, err)
+			require.False(t, binding.IsZero())
+			require.Equal(t, binding, token.Binding)
+
+			token.Binding = state.Binding{}
+
 			require.Equal(t, sessionState, token)
 		})
 	}
@@ -288,4 +295,25 @@ func TestStateLength(t *testing.T) {
 			require.Len(t, encrypted, tc.expected)
 		})
 	}
+}
+
+func TestStateBindingIsUniquePerEncryption(t *testing.T) {
+	t.Parallel()
+
+	cipher := testsuite.NewCipher(t)
+	sessionState := state.State{Client: state.ClientIdentifier{CID: 1, KID: 1, CommonName: "alice"}}
+
+	first, err := state.Encrypt(cipher, sessionState)
+	require.NoError(t, err)
+
+	second, err := state.Encrypt(cipher, sessionState)
+	require.NoError(t, err)
+
+	firstBinding, err := state.BindingOf(first)
+	require.NoError(t, err)
+
+	secondBinding, err := state.BindingOf(second)
+	require.NoError(t, err)
+
+	require.NotEqual(t, firstBinding, secondBinding)
 }

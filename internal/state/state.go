@@ -82,6 +82,9 @@ type State struct {
 	// without the secret. Encrypt ignores the field.
 	Nonce  string
 	Client ClientIdentifier
+	// Binding identifies the encrypted state this State was decrypted from,
+	// see [Binding]. Decrypt sets it; Encrypt ignores it.
+	Binding Binding
 }
 
 type EncryptedState = string
@@ -142,6 +145,11 @@ func Decrypt(cipher *crypto.Cipher, encryptedState EncryptedState) (State, error
 	state, err := decodeState(data[:dataLen], oidcNonce[:nonceSize])
 	if err != nil {
 		return State{}, fmt.Errorf("decode state: %w", err)
+	}
+
+	state.Binding, err = BindingOf(encryptedState)
+	if err != nil {
+		return State{}, err
 	}
 
 	return state, nil

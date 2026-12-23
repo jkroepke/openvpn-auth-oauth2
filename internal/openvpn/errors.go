@@ -14,6 +14,7 @@ var (
 	ErrInvalidPassword                      = errors.New("invalid password")
 	ErrErrorResponse                        = errors.New("error response")
 	ErrConnectionTerminated                 = errors.New("openvpn management interface connection terminated")
+	ErrPendingAuthNotFound                  = errors.New("the sign-in link is not the one issued for this client, or it was already used")
 	ErrClientConfigEndLine                  = errors.New("client config must not contain a line that is exactly END")
 	ErrManagementLineTooLong                = errors.New("line for the OpenVPN management interface is too long")
 	ErrManagementLineControlByte            = errors.New("line for the OpenVPN management interface contains a control character")

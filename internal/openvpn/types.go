@@ -39,6 +39,9 @@ type Client struct {
 	shutdownCh        chan struct{}
 	conf              *config.Config
 	metrics           *metrics.Metrics
+	// pendingAuth is per Client, and a Client serves one management
+	// connection, so a reconnect starts with an empty table.
+	pendingAuth *pendingAuthTable
 	// pendingClientAddress is owned by the handleMessages goroutine.
 	pendingClientAddress clientAddress
 	commandsBuffer       bytes.Buffer

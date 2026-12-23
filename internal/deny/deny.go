@@ -33,6 +33,10 @@ const (
 	InvalidClientConfig
 	// InvalidProfileSelection means the user selected a profile they are not allowed to use.
 	InvalidProfileSelection
+	// SignInLinkStale means the sign-in link no longer belongs to a client
+	// that waits for it: it was already used, its client disconnected, or
+	// OpenVPN restarted. No client-deny is sent for it.
+	SignInLinkStale
 
 	// InternalError is the generic infrastructure or internal processing failure.
 	InternalError
@@ -66,6 +70,7 @@ var reasons = [...]reasonInfo{
 	SessionStateInvalid:        {"client session state invalid or expired", false},
 	InvalidClientConfig:        {"invalid client config", false},
 	InvalidProfileSelection:    {"invalid profile selection", false},
+	SignInLinkStale:            {"sign-in link no longer valid", false},
 	InternalError:              {"internal error", true},
 	UserDataUnavailable:        {"unable to fetch user data", true},
 	ProfileSelectorUnavailable: {"unable to create profile selector", true},

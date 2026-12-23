@@ -654,8 +654,7 @@ func TestHandler(t *testing.T) {
 			case tc.state == (state.State{}):
 				session = ""
 			default:
-				session, err = state.Encrypt(testsuite.NewCipher(t), tc.state)
-				require.NoError(t, err)
+				session = suite.IssueSignInLink(t, tc.state)
 			}
 
 			urlPath := "/oauth2/start?state=" + session
@@ -870,13 +869,13 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		conf          config.Config
-		req           func(t *testing.T) *http.Request
+		req           func(t *testing.T, suite *testsuite.Suite) *http.Request
 		expectedError string
 	}{
 		{
 			"missing token",
 			config.Defaults,
-			func(t *testing.T) *http.Request {
+			func(t *testing.T, _ *testsuite.Suite) *http.Request {
 				t.Helper()
 
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/profile-submit", nil)
@@ -891,7 +890,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 		{
 			"invalid encrypted token",
 			config.Defaults,
-			func(t *testing.T) *http.Request {
+			func(t *testing.T, _ *testsuite.Suite) *http.Request {
 				t.Helper()
 
 				req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "/oauth2/profile-submit",
@@ -908,7 +907,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 			"invalid token content",
 			config.Defaults,
 
-			func(t *testing.T) *http.Request {
+			func(t *testing.T, _ *testsuite.Suite) *http.Request {
 				t.Helper()
 
 				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte("-"), []byte("profile-selector"))
@@ -927,7 +926,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 		{
 			"empty token content",
 			config.Defaults,
-			func(t *testing.T) *http.Request {
+			func(t *testing.T, _ *testsuite.Suite) *http.Request {
 				t.Helper()
 
 				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte(`{}`), []byte("profile-selector"))
@@ -947,13 +946,12 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 		{
 			"no refresh token in storage",
 			config.Defaults,
-			func(t *testing.T) *http.Request {
+			func(t *testing.T, suite *testsuite.Suite) *http.Request {
 				t.Helper()
 
 				sessionState := state.State{Client: state.ClientIdentifier{CID: 1, KID: 2}, IPAddr: "127.0.0.1", IPPort: "12345"}
 
-				encryptedState, err := state.Encrypt(testsuite.NewCipher(t), sessionState)
-				require.NoError(t, err)
+				encryptedState := suite.IssueSignInLink(t, sessionState)
 
 				encryptedToken, err := testsuite.NewCipher(t).EncryptStringWithTime([]byte(fmt.Sprintf(`{"state": %q}`, encryptedState)), []byte("profile-selector"))
 				require.NoError(t, err)
@@ -980,7 +978,7 @@ func TestOAuth2ProfileSubmit(t *testing.T) {
 
 			httpClient := suite.GetHTTPClient()
 
-			request := tc.req(t)
+			request := tc.req(t, suite)
 			request.URL.Host = strings.Replace(suite.GetHTTPServerURL(), "http://", "", 1)
 			request.URL.Scheme = "http"
 
@@ -1114,8 +1112,7 @@ func TestOAuth2CallbackProviderUnreachable(t *testing.T) {
 	suite.ExpectVersionAndReleaseHold(t)
 
 	sessionState := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345"}
-	session, err := state.Encrypt(testsuite.NewCipher(t), sessionState)
-	require.NoError(t, err)
+	session := suite.IssueSignInLink(t, sessionState)
 
 	var (
 		resp   *http.Response

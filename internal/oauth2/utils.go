@@ -136,5 +136,11 @@ func (c *Client) decryptState(encryptedState state.EncryptedState) (state.State,
 		session.Nonce = ""
 	}
 
+	// An early check for a clear error page. The decision itself checks again,
+	// see [openvpnManagementClient].
+	if !c.openvpn.PendingClientMatches(session.Client, session.Binding) {
+		return state.State{}, ErrSignInLinkStale
+	}
+
 	return session, nil
 }

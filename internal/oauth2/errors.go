@@ -16,4 +16,9 @@ var (
 	ErrClientRejected = errors.New("client rejected")
 
 	ErrInvalidUsername = errors.New("invalid username")
+
+	ErrSignInLinkStale = errors.New(
+		"this sign-in link is no longer valid. It was already used, or the VPN connection it belongs to has ended. " +
+			"Reconnect the VPN to get a new link",
+	)
 )

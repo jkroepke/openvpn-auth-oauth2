@@ -211,7 +211,7 @@ func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.C
 			return nil
 		}
 
-		resp, err = c.sendCommandResponses(ctx, line, true, openVPNResponseCount(params))
+		resp, err = c.sendCommandResponses(ctx, line, true, openVPNResponseCount(params), nil)
 		if err != nil {
 			logger.LogAttrs(
 				ctx,

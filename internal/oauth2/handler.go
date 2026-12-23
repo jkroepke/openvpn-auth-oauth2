@@ -33,9 +33,17 @@ const (
 	message                            = "message"
 )
 
+// openvpnManagementClient decides OpenVPN clients for sign-in links. Every
+// decision names the state's binding: the OpenVPN client accepts or denies
+// only the client that the link was issued for, and only once. The unchecked
+// AcceptClient and DenyClient of the OpenVPN client are not part of this
+// interface on purpose.
 type openvpnManagementClient interface {
-	AcceptClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, username string, clientConfigNames ...string) error
-	DenyClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, reason deny.Reason)
+	AcceptPendingClient(
+		ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, binding state.Binding, username string, clientConfigNames ...string,
+	) error
+	DenyPendingClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, binding state.Binding, reason deny.Reason)
+	PendingClientMatches(client state.ClientIdentifier, binding state.Binding) bool
 }
 
 // OAuth2Start returns a http.Handler that starts the OAuth2 authorization flow.
@@ -72,7 +80,7 @@ func (c *Client) OAuth2Start() http.Handler {
 				}
 
 				logger.LogAttrs(ctx, reason.LogLevel(), err.Error())
-				c.denyOpenVPNClient(ctx, logger, session.Client, reason)
+				c.denyOpenVPNClient(ctx, logger, session, reason)
 				w.WriteHeader(reason.HTTPStatus())
 
 				return
@@ -238,15 +246,15 @@ func (c *Client) OAuth2ProfileSubmit() http.Handler {
 
 		// Validate that the selected profile is in the allowed list
 		if !slices.Contains(token.Profiles, clientConfigName) {
-			c.denyClient(ctx, w, logger, oAuth2State.Client, deny.InvalidProfileSelection, "Invalid Profile", "The selected profile is not allowed")
+			c.denyClient(ctx, w, logger, oAuth2State, deny.InvalidProfileSelection, "Invalid Profile", "The selected profile is not allowed")
 
 			return
 		}
 
 		logger.LogAttrs(ctx, slog.LevelInfo, "successful authorization via oauth2 with profile selection")
 
-		if err = c.openvpn.AcceptClient(ctx, logger, oAuth2State.Client, username, clientConfigName); err != nil {
-			c.denyClient(ctx, w, logger, oAuth2State.Client, deny.ReasonOf(err, deny.AcceptFailed), "OpenVPN", err.Error())
+		if err = c.openvpn.AcceptPendingClient(ctx, logger, oAuth2State.Client, oAuth2State.Binding, username, clientConfigName); err != nil {
+			c.denyClient(ctx, w, logger, oAuth2State, deny.ReasonOf(err, deny.AcceptFailed), "OpenVPN", err.Error())
 
 			return
 		}
@@ -354,7 +362,7 @@ func (c *Client) postCodeExchangeHandler(
 
 		user, err := c.fetchUser(ctx, logger, session, tokens, userInfo)
 		if err != nil {
-			c.denyClient(ctx, w, logger, session.Client, err.reason, err.errorType, err.err.Error())
+			c.denyClient(ctx, w, logger, session, err.reason, err.errorType, err.err.Error())
 
 			return
 		}
@@ -362,7 +370,7 @@ func (c *Client) postCodeExchangeHandler(
 		logger = withUserLogger(logger, user.Subject, user.Username)
 
 		if err = c.validateInteractiveUser(ctx, session, user, tokens); err != nil {
-			c.denyUnauthorizedClient(ctx, w, logger, session.Client, err.reason, err.errorType, err.err.Error())
+			c.denyUnauthorizedClient(ctx, w, logger, session, err.reason, err.errorType, err.err.Error())
 
 			return
 		}
@@ -502,7 +510,7 @@ func (c *Client) handleClientConfig(ctx context.Context, w http.ResponseWriter, 
 
 	clientConfigProfiles, err := c.ResolveClientConfigNames(CELAuthModeInteractive, req.session, req.tokens, req.user)
 	if err != nil {
-		c.denyClient(ctx, w, req.logger, req.session.Client, deny.InvalidClientConfig, "client config", err.Error())
+		c.denyClient(ctx, w, req.logger, req.session, deny.InvalidClientConfig, "client config", err.Error())
 
 		return true
 	}
@@ -536,7 +544,7 @@ func (c *Client) handleClientConfigSelector(ctx context.Context, w http.Response
 		}
 
 		if err := c.renderClientConfigProfileSelector(ctx, w, req, clientConfigProfiles); err != nil {
-			c.denyClient(ctx, w, req.logger, req.session.Client, err.reason, err.errorType, err.err.Error())
+			c.denyClient(ctx, w, req.logger, req.session, err.reason, err.errorType, err.err.Error())
 		}
 
 		return true
@@ -611,8 +619,8 @@ func (c *Client) acceptOAuth2Client(
 	req codeExchangeRequest,
 	clientConfigNames ...string,
 ) {
-	if err := c.openvpn.AcceptClient(ctx, req.logger, req.session.Client, req.username, clientConfigNames...); err != nil {
-		c.denyClient(ctx, w, req.logger, req.session.Client, deny.ReasonOf(err, deny.AcceptFailed), "OpenVPN", err.Error())
+	if err := c.openvpn.AcceptPendingClient(ctx, req.logger, req.session.Client, req.session.Binding, req.username, clientConfigNames...); err != nil {
+		c.denyClient(ctx, w, req.logger, req.session, deny.ReasonOf(err, deny.AcceptFailed), "OpenVPN", err.Error())
 
 		return
 	}
@@ -749,7 +757,7 @@ func (c *Client) httpErrorHandler(
 	if err == nil {
 		logger = c.createSessionLogger(session)
 
-		c.denyOpenVPNClient(ctx, logger, session.Client, reason)
+		c.denyOpenVPNClient(ctx, logger, session, reason)
 	} else {
 		logger.LogAttrs(ctx, slog.LevelDebug, "httpErrorHandler: "+err.Error())
 	}
@@ -765,10 +773,10 @@ func (c *Client) httpErrorHandler(
 // denyClient denies the OpenVPN client and writes the access-denied page.
 // HTTP status and log level derive from reason.
 func (c *Client) denyClient(
-	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, client state.ClientIdentifier,
+	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, session state.State,
 	reason deny.Reason, errorType, errorDesc string,
 ) {
-	c.denyOpenVPNClient(ctx, logger, client, reason)
+	c.denyOpenVPNClient(ctx, logger, session, reason)
 	c.writeHTTPErrorWithLevel(ctx, w, logger, reason.HTTPStatus(), reason.LogLevel(), errorType, errorDesc)
 }
 
@@ -776,20 +784,21 @@ func (c *Client) denyClient(
 // but is not allowed, and writes the access-denied page. Unlike denyClient, it
 // sends client-deny with every openvpn.client-deny setting.
 func (c *Client) denyUnauthorizedClient(
-	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, client state.ClientIdentifier,
+	ctx context.Context, w http.ResponseWriter, logger *slog.Logger, session state.State,
 	reason deny.Reason, errorType, errorDesc string,
 ) {
-	c.openvpn.DenyClient(ctx, logger, client, reason)
+	c.openvpn.DenyPendingClient(ctx, logger, session.Client, session.Binding, reason)
 	c.writeHTTPErrorWithLevel(ctx, w, logger, reason.HTTPStatus(), reason.LogLevel(), errorType, errorDesc)
 }
 
 // denyOpenVPNClient denies the OpenVPN client after a failed sign-in in the
-// browser, unless openvpn.client-deny is unauthorized-only. The state of a
-// sign-in link stays valid after the client was accepted, so a failed sign-in
-// through an old link would also deny a client that is already connected.
-// With unauthorized-only, OpenVPN denies a client that is still pending after
-// openvpn.auth-pending-timeout.
-func (c *Client) denyOpenVPNClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, reason deny.Reason) {
+// browser, unless openvpn.client-deny is unauthorized-only. With
+// unauthorized-only, OpenVPN denies a client that is still pending after
+// openvpn.auth-pending-timeout. A sign-in link decides its client once, so a
+// failed sign-in through a used link denies nothing.
+func (c *Client) denyOpenVPNClient(ctx context.Context, logger *slog.Logger, session state.State, reason deny.Reason) {
+	client := session.Client
+
 	if c.conf.OpenVPN.ClientDeny == config.OpenVPNClientDenyUnauthorizedOnly {
 		logger.LogAttrs(
 			ctx, slog.LevelInfo, fmt.Sprintf(
@@ -802,7 +811,7 @@ func (c *Client) denyOpenVPNClient(ctx context.Context, logger *slog.Logger, cli
 		return
 	}
 
-	c.openvpn.DenyClient(ctx, logger, client, reason)
+	c.openvpn.DenyPendingClient(ctx, logger, client, session.Binding, reason)
 }
 
 // writeHTTPError writes the configured access-denied page and logs a generated error ID.

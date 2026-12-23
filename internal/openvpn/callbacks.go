@@ -20,6 +20,75 @@ import (
 // AcceptClient never denies the client; on error, the caller must deny it with
 // [deny.ReasonOf] applied to the returned error.
 func (c *Client) AcceptClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, username string, clientConfigNames ...string) error {
+	return c.acceptClientWithCheck(ctx, logger, client, nil, username, clientConfigNames)
+}
+
+// AcceptPendingClient accepts the OpenVPN client that is waiting for the
+// sign-in link with binding, see [pendingAuthTable]. It consumes the link and
+// returns [ErrPendingAuthNotFound] without sending anything if the link is not
+// the one recorded for client, for example after an OpenVPN restart.
+//
+// AcceptPendingClient never denies the client; on error, the caller must deny
+// it with [Client.DenyPendingClient].
+func (c *Client) AcceptPendingClient(
+	ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, binding state.Binding, username string, clientConfigNames ...string,
+) error {
+	// Check early, so that openvpn.enforce-unique-user does not end other
+	// sessions for a link that cannot be used.
+	if !c.pendingAuth.matches(client.CID, client.KID, binding) {
+		return deny.Wrap(deny.SignInLinkStale, ErrPendingAuthNotFound)
+	}
+
+	consumed := false
+	consume := c.consumePendingAuth(client, binding)
+
+	err := c.acceptClientWithCheck(ctx, logger, client, func() error {
+		if err := consume(); err != nil {
+			return err
+		}
+
+		consumed = true
+
+		return nil
+	}, username, clientConfigNames)
+	if err != nil && consumed {
+		// The link is used up before the command is written, so it cannot
+		// decide the client a second time. The deny that follows finds no
+		// link either and sends nothing: the client waits until
+		// openvpn.auth-pending-timeout. Fail closed, and say so.
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"accepting the client failed after its sign-in link was used; the client stays pending until auth-pending-timeout",
+			slog.Uint64("cid", client.CID),
+			slog.Uint64("kid", client.KID),
+			slog.Any("err", err),
+		)
+	}
+
+	return err
+}
+
+// PendingClientMatches reports whether the sign-in link with binding is the
+// one recorded for client. It does not consume the link.
+func (c *Client) PendingClientMatches(client state.ClientIdentifier, binding state.Binding) bool {
+	return c.pendingAuth.matches(client.CID, client.KID, binding)
+}
+
+// consumePendingAuth returns the check that runs right before the command for
+// a state-bound decision is written: the link must still be recorded for
+// client, and is consumed.
+func (c *Client) consumePendingAuth(client state.ClientIdentifier, binding state.Binding) func() error {
+	return func() error {
+		if !c.pendingAuth.consume(client.CID, client.KID, binding) {
+			return deny.Wrap(deny.SignInLinkStale, ErrPendingAuthNotFound)
+		}
+
+		return nil
+	}
+}
+
+func (c *Client) acceptClientWithCheck(
+	ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, precheck func() error, username string, clientConfigNames []string,
+) error {
 	logger.LogAttrs(ctx, slog.LevelInfo, "client authentication")
 
 	clientConfig, err := c.loadClientConfig(ctx, logger, client, clientConfigNames, username)
@@ -46,7 +115,7 @@ func (c *Client) AcceptClient(ctx context.Context, logger *slog.Logger, client s
 		}
 	}
 
-	err = c.sendClientAuth(ctx, client, clientConfig)
+	err = c.sendClientAuth(ctx, client, clientConfig, precheck)
 	if err != nil {
 		logger.LogAttrs(
 			ctx, slog.LevelWarn, "failed to accept client",
@@ -216,9 +285,9 @@ func (c *Client) logClientConfigRead(ctx context.Context, logger *slog.Logger, c
 }
 
 // sendClientAuth sends the appropriate client-auth or client-auth-nt command.
-func (c *Client) sendClientAuth(ctx context.Context, client state.ClientIdentifier, clientConfig []string) error {
+func (c *Client) sendClientAuth(ctx context.Context, client state.ClientIdentifier, clientConfig []string, precheck func() error) error {
 	if len(clientConfig) == 0 {
-		_, err := c.SendCommandf(ctx, `client-auth-nt %d %d`, client.CID, client.KID)
+		_, err := c.sendCommandResponses(ctx, fmt.Sprintf(`client-auth-nt %d %d`, client.CID, client.KID), false, 1, precheck)
 
 		return err
 	}
@@ -233,19 +302,44 @@ func (c *Client) sendClientAuth(ctx context.Context, client state.ClientIdentifi
 
 	sb.WriteString("END")
 
-	_, err := c.SendCommand(ctx, sb.String(), false)
+	_, err := c.sendCommandResponses(ctx, sb.String(), false, 1, precheck)
 
 	return err
 }
 
 // DenyClient denies an OpenVPN client connection with the text of reason.
 func (c *Client) DenyClient(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, reason deny.Reason) {
+	c.denyClientWithCheck(ctx, logger, client, reason, nil)
+}
+
+// DenyPendingClient denies the OpenVPN client that is waiting for the sign-in
+// link with binding, see [pendingAuthTable]. It consumes the link. If the link
+// is not the one recorded for client, it sends nothing: the client ID may
+// belong to another client by now, or the client was already decided.
+func (c *Client) DenyPendingClient(
+	ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, binding state.Binding, reason deny.Reason,
+) {
+	if !c.pendingAuth.matches(client.CID, client.KID, binding) {
+		logger.LogAttrs(
+			ctx, slog.LevelInfo, fmt.Sprintf("not denying OpenVPN client cid %d, kid %d: the sign-in link is no longer valid for it", client.CID, client.KID),
+			slog.String("deny_reason", reason.String()),
+		)
+
+		return
+	}
+
+	c.denyClientWithCheck(ctx, logger, client, reason, c.consumePendingAuth(client, binding))
+}
+
+func (c *Client) denyClientWithCheck(ctx context.Context, logger *slog.Logger, client state.ClientIdentifier, reason deny.Reason, precheck func() error) {
 	logger.LogAttrs(
 		ctx, slog.LevelInfo, fmt.Sprintf("deny OpenVPN client cid %d, kid %d", client.CID, client.KID),
 		slog.String("deny_reason", reason.String()),
 	)
 
-	_, err := c.SendCommandf(ctx, `client-deny %d %d "%s"`, client.CID, client.KID, reason.String())
+	cmd := fmt.Sprintf(`client-deny %d %d "%s"`, client.CID, client.KID, reason.String())
+
+	_, err := c.sendCommandResponses(ctx, cmd, false, 1, precheck)
 	if err != nil {
 		logger.LogAttrs(
 			ctx, slog.LevelWarn, "failed to deny client",

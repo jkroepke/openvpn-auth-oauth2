@@ -17,11 +17,18 @@ func NewFakeOpenVPNClient() FakeOpenVPNClient {
 	return FakeOpenVPNClient{}
 }
 
-// AcceptClient is a no-op implementation of the real method.
-func (FakeOpenVPNClient) AcceptClient(_ context.Context, _ *slog.Logger, _ state.ClientIdentifier, _ string, _ ...string) error {
+// AcceptPendingClient is a no-op implementation of the real method.
+func (FakeOpenVPNClient) AcceptPendingClient(
+	_ context.Context, _ *slog.Logger, _ state.ClientIdentifier, _ state.Binding, _ string, _ ...string,
+) error {
 	return nil
 }
 
-// DenyClient is a no-op implementation of the real method.
-func (FakeOpenVPNClient) DenyClient(_ context.Context, _ *slog.Logger, _ state.ClientIdentifier, _ deny.Reason) {
+// DenyPendingClient is a no-op implementation of the real method.
+func (FakeOpenVPNClient) DenyPendingClient(_ context.Context, _ *slog.Logger, _ state.ClientIdentifier, _ state.Binding, _ deny.Reason) {
+}
+
+// PendingClientMatches accepts every sign-in link.
+func (FakeOpenVPNClient) PendingClientMatches(_ state.ClientIdentifier, _ state.Binding) bool {
+	return true
 }

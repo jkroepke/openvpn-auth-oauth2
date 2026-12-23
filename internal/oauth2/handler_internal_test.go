@@ -137,10 +137,11 @@ type recordingOpenVPNClient struct {
 	denyCount    int
 }
 
-func (c *recordingOpenVPNClient) AcceptClient(
+func (c *recordingOpenVPNClient) AcceptPendingClient(
 	context.Context,
 	*slog.Logger,
 	state.ClientIdentifier,
+	state.Binding,
 	string,
 	...string,
 ) error {
@@ -149,10 +150,15 @@ func (c *recordingOpenVPNClient) AcceptClient(
 	return nil
 }
 
-func (c *recordingOpenVPNClient) DenyClient(
+func (c *recordingOpenVPNClient) PendingClientMatches(state.ClientIdentifier, state.Binding) bool {
+	return true
+}
+
+func (c *recordingOpenVPNClient) DenyPendingClient(
 	_ context.Context,
 	_ *slog.Logger,
 	client state.ClientIdentifier,
+	_ state.Binding,
 	reason deny.Reason,
 ) {
 	c.denyCount++
