@@ -81,7 +81,23 @@ func New(
 		return nil, err
 	}
 
+	warnOpenProvider(ctx, logger, conf, provider)
+
 	return client, nil
+}
+
+// warnOpenProvider warns if every account of a public identity provider can
+// sign in. GitHub accepts any GitHub account unless oauth2.validate.groups or
+// oauth2.validate.expression restricts it.
+func warnOpenProvider(ctx context.Context, logger *slog.Logger, conf *config.Config, provider Provider) {
+	if provider.GetName() != "github" || len(conf.OAuth2.Validate.Groups) > 0 || conf.OAuth2.Validate.Expression != "" {
+		return
+	}
+
+	logger.LogAttrs(ctx, slog.LevelWarn,
+		"github provider without oauth2.validate.groups or oauth2.validate.expression: every GitHub account can sign in. "+
+			"Restrict access to your organizations with oauth2.validate.groups.",
+	)
 }
 
 // newOIDCRelyingParty creates a new [rp.NewRelyingPartyOIDC]. This is used for providers that support OIDC.

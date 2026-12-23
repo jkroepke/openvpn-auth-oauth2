@@ -307,6 +307,9 @@ A user must explicitly [request](https://help.github.com/articles/requesting-org
 openvpn-auth-oauth2 will not have the correct permissions to determine if the user is in that organization otherwise, and the user will
 not be able to log in. This request mechanism is a feature of the GitHub API.
 
+Without `oauth2.validate.groups` or `oauth2.validate.expression`, every GitHub account can sign in. openvpn-auth-oauth2
+logs a warning at startup in that case. Set `oauth2.validate.groups` to your GitHub organizations.
+
 ### Register the application in the identity provider
 
 In GitHub, [register](https://github.com/settings/developers) a new application. The callback address should be the /oauth2/callback endpoint of your

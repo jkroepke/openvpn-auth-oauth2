@@ -192,3 +192,54 @@ func TestNewProvider(t *testing.T) {
 		})
 	}
 }
+
+func TestNewGitHubProviderWarnsWithoutValidation(t *testing.T) {
+	t.Parallel()
+
+	const warning = "every GitHub account can sign in"
+
+	for _, tc := range []struct {
+		name     string
+		validate config.OAuth2Validate
+		warn     bool
+	}{
+		{name: "no validation", warn: true},
+		{name: "groups", validate: config.OAuth2Validate{Groups: types.StringSlice{"my-org"}}},
+		{name: "expression", validate: config.OAuth2Validate{Expression: "true"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := config.Defaults
+			conf.HTTP.BaseURL = types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}}
+			conf.HTTP.Secret = testsuite.Secret
+			conf.OAuth2.Provider = github.Name
+			conf.OAuth2.Client = config.OAuth2Client{ID: "id", Secret: "secret"}
+			conf.OAuth2.Validate = tc.validate
+
+			provider, err := github.NewProvider(t.Context(), &conf, http.DefaultClient)
+			require.NoError(t, err)
+
+			logger := testlogger.New()
+
+			_, err = oauth2.New(
+				t.Context(),
+				logger.Logger(),
+				&conf,
+				http.DefaultClient,
+				testsuite.NewFakeStorage(),
+				testsuite.NewCipher(t),
+				provider,
+				testsuite.NewFakeOpenVPNClient(),
+				nil,
+			)
+			require.NoError(t, err)
+
+			if tc.warn {
+				assert.Contains(t, logger.String(), warning)
+			} else {
+				assert.NotContains(t, logger.String(), warning)
+			}
+		})
+	}
+}
