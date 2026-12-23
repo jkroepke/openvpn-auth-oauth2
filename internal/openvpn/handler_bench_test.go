@@ -28,7 +28,8 @@ func BenchmarkHandleClientMessage(b *testing.B) {
 			client := Client{
 				conf:      &conf,
 				logger:    slog.New(slog.NewTextHandler(io.Discard, &slog.HandlerOptions{Level: tc.level})), //nolint:sloglint
-				clientsCh: clientsCh,
+				clientsCh:   clientsCh,
+				pendingAuth: newPendingAuthTable(conf.OpenVPN.AuthPendingTimeout),
 			}
 
 			var parsedClient connection.Client
