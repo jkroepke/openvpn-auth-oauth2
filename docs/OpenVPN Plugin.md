@@ -153,11 +153,17 @@ The plugin directive accepts three values:
    `openvpn-auth-oauth2`.
 3. Path to the password file that OpenVPN can read.
 
-The plugin allows 35 seconds for the initial authentication response, covering
-its daemon's 30-second outbound OAuth2 request timeout plus local processing.
-This is a bounded mitigation for slow identity providers; queued requests or
-multiple sequential provider calls may still exceed this limit. A longer
-synchronous wait also delays failure when the daemon does not respond.
+OpenVPN calls the plugin on its only thread, so the plugin waits at most
+2 seconds for the daemon's first answer. A new sign-in is answered at once. If
+the answer takes longer, for example a token refresh against a slow identity
+provider, the plugin hands the client back to OpenVPN as deferred and waits up
+to 35 more seconds in the background, which covers the daemon's 30-second
+OAuth2 request timeout. Without an answer by then, the client is denied with
+`authentication timed out`. A late answer that asks for a new sign-in can no
+longer show the link, so that client is denied and has to reconnect. Keep
+OpenVPN's `hand-window` at its default of 60 seconds or higher. OpenVPN uses
+half of `reneg-sec` instead when that is shorter, so also keep `reneg-sec` at
+80 seconds or higher (the default is 3600).
 
 Restart the applicable OpenVPN server unit after changing its configuration.
 

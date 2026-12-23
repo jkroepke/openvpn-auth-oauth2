@@ -4,10 +4,13 @@ package client_test
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/lib/openvpn-auth-oauth2/internal/client"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/lib/openvpn-auth-oauth2/internal/management"
@@ -329,4 +332,130 @@ func BenchmarkClient_GetDisconnectMessage(b *testing.B) {
 	}
 
 	b.ReportAllocs()
+}
+
+// OpenVPN creates the auth files before it calls the plugin, usually in a
+// world-writable directory. A late answer must not create, follow or block on
+// anything another local user put at that path.
+func TestClient_WriteToAuthFileRefusesUnsafePaths(t *testing.T) {
+	t.Parallel()
+
+	for _, testCase := range []struct {
+		name  string
+		setup func(t *testing.T, dir, path string) (target string)
+	}{
+		{
+			name: "missing file is not created",
+			setup: func(t *testing.T, _, _ string) string {
+				t.Helper()
+
+				return ""
+			},
+		},
+		{
+			name: "symlink is not followed",
+			setup: func(t *testing.T, dir, path string) string {
+				t.Helper()
+
+				target := filepath.Join(dir, "target")
+				require.NoError(t, os.WriteFile(target, []byte("keep"), 0o600))
+				require.NoError(t, os.Symlink(target, path))
+
+				return target
+			},
+		},
+		{
+			name: "hard link is not changed",
+			setup: func(t *testing.T, dir, path string) string {
+				t.Helper()
+
+				target := filepath.Join(dir, "target")
+				require.NoError(t, os.WriteFile(target, []byte("keep"), 0o600))
+				require.NoError(t, os.Link(target, path))
+
+				return target
+			},
+		},
+		{
+			name: "fifo does not block",
+			setup: func(t *testing.T, _, path string) string {
+				t.Helper()
+
+				require.NoError(t, syscall.Mkfifo(path, 0o600))
+
+				return ""
+			},
+		},
+		{
+			name: "directory is refused",
+			setup: func(t *testing.T, _, path string) string {
+				t.Helper()
+
+				require.NoError(t, os.Mkdir(path, 0o700))
+
+				return ""
+			},
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			path := filepath.Join(dir, "auth_control_file")
+			target := testCase.setup(t, dir, path)
+
+			vpnClient, err := client.NewClient(12345, map[string]string{
+				"auth_control_file": path,
+			})
+			require.NoError(t, err)
+
+			done := make(chan error, 1)
+
+			go func() {
+				done <- vpnClient.WriteToAuthFile("1")
+			}()
+
+			select {
+			case err = <-done:
+				require.Error(t, err)
+			case <-time.After(5 * time.Second):
+				t.Fatal("write blocked")
+			}
+
+			if target != "" {
+				data, err := os.ReadFile(target)
+				require.NoError(t, err)
+				require.Equal(t, "keep", string(data))
+
+				return
+			}
+
+			info, err := os.Lstat(path)
+			if testCase.name == "missing file is not created" {
+				require.ErrorIs(t, err, os.ErrNotExist)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.False(t, info.Mode().IsRegular())
+		})
+	}
+}
+
+func TestClient_WriteToAuthFileReplacesContent(t *testing.T) {
+	t.Parallel()
+
+	path := filepath.Join(t.TempDir(), "auth_failed_reason_file")
+	require.NoError(t, os.WriteFile(path, []byte("a longer old reason"), 0o600))
+
+	vpnClient, err := client.NewClient(12345, map[string]string{
+		"auth_failed_reason_file": path,
+	})
+	require.NoError(t, err)
+	require.NoError(t, vpnClient.WriteAuthFailedReason("short"))
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, "short", string(data))
 }

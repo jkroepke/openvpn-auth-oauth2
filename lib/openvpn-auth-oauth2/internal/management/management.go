@@ -24,11 +24,27 @@ import (
 
 const (
 	writeTimeout = 1000 * time.Millisecond
-	// DefaultInitialResponseTimeout covers the daemon's 30-second OAuth2 request
-	// budget plus local processing.
-	DefaultInitialResponseTimeout = 35 * time.Second
-	newline      = "\r\n"
+	// InitialResponseTimeout is how long AUTH_USER_PASS_VERIFY waits for the
+	// daemon's first answer. OpenVPN runs the plugin call on its only thread,
+	// so no client gets any packet forwarded while it waits. The daemon answers
+	// a new sign-in at once; a token refresh with a slow provider takes the
+	// deferred path, see LateResponseTimeout.
+	InitialResponseTimeout = 2 * time.Second
+	// LateResponseTimeout is how long the plugin waits in the background for
+	// an answer that did not arrive within InitialResponseTimeout. It covers the
+	// daemon's 30-second OAuth2 request budget plus local processing.
+	// InitialResponseTimeout plus LateResponseTimeout must stay below OpenVPN's
+	// hand-window (60 seconds by default), after which OpenVPN gives up.
+	LateResponseTimeout = 35 * time.Second
+	newline             = "\r\n"
 )
+
+// ErrNoInitialResponse reports that the daemon did not answer within
+// InitialResponseTimeout. The response channel stays registered.
+var ErrNoInitialResponse = errors.New("no answer from openvpn-auth-oauth2 yet")
+
+// ErrResponseTimeout reports that the daemon did not answer in time.
+var ErrResponseTimeout = errors.New("timeout waiting for client response")
 
 type Server struct {
 	listenSocket net.Listener
@@ -99,10 +115,15 @@ func (s *Server) CancelPendingPoller(clientID uint64) {
 	s.unregisterResponseChannel(clientID)
 }
 
-func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string) (*Response, error) {
+// ClientAuth sends the CONNECT message of client clientID to the daemon and
+// waits up to InitialResponseTimeout for its answer. Without an answer in time,
+// it returns ErrNoInitialResponse and the channel that will receive the answer;
+// the caller must then wait on it with WaitPendingPoller or cancel it with
+// CancelPendingPoller.
+func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string) (*Response, <-chan *Response, error) {
 	respCh, err := s.registerResponseChannel(clientID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	s.connectionMu.Lock()
@@ -111,7 +132,7 @@ func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string
 		s.connectionMu.Unlock()
 		s.unregisterResponseChannel(clientID)
 
-		return nil, errors.New("no client connected")
+		return nil, nil, errors.New("no client connected")
 	}
 
 	s.connectionMu.Unlock()
@@ -119,10 +140,22 @@ func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string
 	if err := s.writeToClient(message); err != nil {
 		s.unregisterResponseChannel(clientID)
 
-		return nil, err
+		return nil, nil, err
 	}
 
-	return s.waitForResponse(ctx, clientID, DefaultInitialResponseTimeout, respCh)
+	timer := time.NewTimer(InitialResponseTimeout)
+	defer timer.Stop()
+
+	select {
+	case <-ctx.Done():
+		s.unregisterResponseChannel(clientID)
+
+		return nil, nil, ctx.Err() //nolint:wrapcheck
+	case <-timer.C:
+		return nil, respCh, ErrNoInitialResponse
+	case resp := <-respCh:
+		return resp, nil, nil
+	}
 }
 
 func (s *Server) ClientDisconnect(message string) error {
@@ -271,7 +304,7 @@ func (s *Server) waitForResponse(ctx context.Context, clientID uint64, timeout t
 	case <-timer.C:
 		s.unregisterResponseChannel(clientID)
 
-		return nil, errors.New("timeout waiting for client response")
+		return nil, ErrResponseTimeout
 	case resp := <-respCh:
 		return resp, nil
 	}

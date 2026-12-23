@@ -294,7 +294,7 @@ func TestServer_Listen_PasswordPromptDoesNotPublishConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ENTER PASSWORD:", resp)
 
-	_, err = managementServer.ClientAuth(t.Context(), 1, ">CLIENT:CONNECT,1,1\r\n>CLIENT:ENV,END")
+	_, _, err = managementServer.ClientAuth(t.Context(), 1, ">CLIENT:CONNECT,1,1\r\n>CLIENT:ENV,END")
 	require.EqualError(t, err, "no client connected")
 
 	require.NoError(t, client.SetReadDeadline(time.Now().Add(50*time.Millisecond)))
