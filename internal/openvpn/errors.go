@@ -14,6 +14,7 @@ var (
 	ErrInvalidPassword                      = errors.New("invalid password")
 	ErrErrorResponse                        = errors.New("error response")
 	ErrConnectionTerminated                 = errors.New("openvpn management interface connection terminated")
+	ErrClientConfigEndLine                  = errors.New("client config must not contain a line that is exactly END")
 	ErrUnexpectedResponseFromVersionCommand = errors.New("unexpected response from version command")
 	ErrRequireManagementInterfaceVersion5   = errors.New("openvpn-auth-oauth2 requires OpenVPN management interface version 5 or higher")
 	ErrEnforceUniqueUserUnsupported         = errors.New(
