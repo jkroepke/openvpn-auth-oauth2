@@ -288,10 +288,8 @@ func (c *Client) readClientConfig(username string) ([]string, error) {
 	for {
 		line, rest, found := strings.Cut(content, "\n")
 
-		// The lines are sent inside a client-auth block, which a line that is
-		// exactly END ends. The lines after it would run as management commands.
-		if strings.TrimSpace(line) == "END" {
-			return nil, fmt.Errorf("client config file %q: %w", clientConfigPath, ErrClientConfigEndLine)
+		if err := checkClientConfigLine(line); err != nil {
+			return nil, fmt.Errorf("client config file %q: %w", clientConfigPath, err)
 		}
 
 		result = append(result, line)
@@ -304,4 +302,20 @@ func (c *Client) readClientConfig(username string) ([]string, error) {
 	}
 
 	return result, nil
+}
+
+// checkClientConfigLine reports whether line can be sent inside a client-auth
+// block as it is.
+func checkClientConfigLine(line string) error {
+	line = strings.TrimSpace(line)
+
+	// The lines are sent inside a client-auth block, which a line that is
+	// exactly END ends. The lines after it would run as management commands.
+	if line == "END" {
+		return ErrClientConfigEndLine
+	}
+
+	// OpenVPN drops control characters, a TAB included, and splits over-long
+	// lines, so it would read a different line than this one.
+	return checkManagementLine(line)
 }

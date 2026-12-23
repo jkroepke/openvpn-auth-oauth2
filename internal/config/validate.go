@@ -88,6 +88,25 @@ func validateOpenVPNConfig(mode int, conf *Config) error {
 		return errors.New("openvpn.addr: invalid URL. only tcp://addr or unix://addr scheme supported")
 	}
 
+	return validateOpenVPNPassword(conf.OpenVPN.Password.String())
+}
+
+// OpenVPNManagementLineLimit is the longest line, in bytes without the CR LF,
+// that the daemon writes to the OpenVPN management interface. See
+// managementLineLimit in internal/openvpn for why it is 1024 - 256.
+const OpenVPNManagementLineLimit = 1024 - 256
+
+// validateOpenVPNPassword rejects a management password that the daemon would
+// refuse to send. OpenVPN drops control characters from management input.
+func validateOpenVPNPassword(password string) error {
+	if len(password) > OpenVPNManagementLineLimit {
+		return fmt.Errorf("openvpn.password must not be longer than %d bytes", OpenVPNManagementLineLimit)
+	}
+
+	if strings.ContainsFunc(password, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		return errors.New("openvpn.password must not contain control characters")
+	}
+
 	return nil
 }
 

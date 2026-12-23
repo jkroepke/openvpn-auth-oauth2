@@ -66,6 +66,15 @@ The debug command `test` is also rejected. Its output has no terminating `END` l
 
 `env-filter` is rejected as well. It changes the environment that OpenVPN reports on openvpn-auth-oauth2's own management connection: with a level above 0, OpenVPN reports values that the VPN client sends instead of the certificate's `common_name`.
 
-openvpn-auth-oauth2 reads the command name the way OpenVPN does, after removing quotes, backslash escapes and control characters, so `"client-auth-nt"` is rejected as well. Lines that OpenVPN would not run as a command, such as comments starting with `#` or `;`, are rejected too, because OpenVPN does not answer them.
+`certificate`, `rsa-sig` and `pk-sig` are rejected too. They make OpenVPN read the following lines as their input without answering, so the next command of openvpn-auth-oauth2 would be lost.
+
+A line is only forwarded if OpenVPN reads it exactly as sent:
+
+- it has at most 768 bytes. OpenVPN reads management input into a 1024-byte buffer, 256 bytes at a time, and splits longer lines;
+- it has no control characters, TAB included. OpenVPN removes them;
+- the command name is plain: lower-case letters, digits and `-`, without quotes or backslashes. Arguments can still be quoted, for example `kill "John Doe"`;
+- OpenVPN can parse it: no comment line starting with `#` or `;`, no unclosed quote, no parameter longer than 256 bytes.
+
+`state`, `log` and `echo` with two parameters, for example `log on all`, return both of OpenVPN's responses.
 
 If a client sends a reserved command, openvpn-auth-oauth2 will respond with "ERROR: command not allowed" and log a warning message. Use a Unix socket with restrictive filesystem permissions, or otherwise restrict the listener to trusted administrator clients only. This is especially important when no pass-through password is configured.

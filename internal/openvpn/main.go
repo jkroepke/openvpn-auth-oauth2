@@ -281,6 +281,13 @@ func (c *Client) Shutdown(ctx context.Context) {
 // validation. A rejected command returns the raw response together with a
 // [ManagementCommandError].
 func (c *Client) SendCommand(ctx context.Context, cmd string, passthrough bool) (string, error) {
+	return c.sendCommandResponses(ctx, cmd, passthrough, 1)
+}
+
+// sendCommandResponses sends cmd and waits for the given number of responses
+// from OpenVPN. The management commands state, log and echo with two
+// parameters answer twice. The responses are joined by CR LF.
+func (c *Client) sendCommandResponses(ctx context.Context, cmd string, passthrough bool, responses int) (string, error) {
 	if cmd == "\x00" || c.closed.Load() == 1 {
 		return "", nil
 	}
@@ -318,7 +325,7 @@ func (c *Client) SendCommand(ctx context.Context, cmd string, passthrough bool) 
 		}
 	}()
 
-	resp, canceled, err := c.waitForCommandResponse(ctx, commandName, passthrough)
+	resp, received, canceled, err := c.waitForCommandResponses(ctx, commandName, passthrough, responses)
 
 	c.observeCommand(cmd, commandStart, passthrough || canceled, err)
 
@@ -326,7 +333,7 @@ func (c *Client) SendCommand(ctx context.Context, cmd string, passthrough bool) 
 		releaseCommandLock = false
 		stopCommandTimer = false
 
-		go c.discardCommandResponse()
+		go c.discardCommandResponses(responses - received)
 	}
 
 	return resp, err
@@ -360,6 +367,10 @@ func (c *Client) waitForCommandLock(ctx context.Context) error {
 }
 
 func (c *Client) enqueueCommand(ctx context.Context, cmd string) error {
+	if err := checkManagementCommand(cmd); err != nil {
+		return err
+	}
+
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("enqueue command: %w", err)
 	}
@@ -372,6 +383,44 @@ func (c *Client) enqueueCommand(ctx context.Context, cmd string) error {
 	case c.commandsCh <- cmd:
 		return nil
 	}
+}
+
+// waitForCommandResponses waits for count responses and joins them by CR LF.
+// received is the number of responses that arrived.
+func (c *Client) waitForCommandResponses(
+	ctx context.Context, commandName string, passthrough bool, count int,
+) (string, int, bool, error) {
+	var (
+		resp     string
+		received int
+	)
+
+	for received < count {
+		part, canceled, err := c.waitForCommandResponse(ctx, commandName, passthrough)
+		if canceled {
+			return resp, received, true, err
+		}
+
+		if received > 0 {
+			resp = strings.TrimRight(resp, "\r\n") + "\r\n"
+		}
+
+		resp += part
+		received++
+
+		if err != nil {
+			return resp, received, false, err
+		}
+
+		// OpenVPN answers a line that parse_line rejects with exactly one
+		// error. Do not wait for a second response that never comes, should
+		// the count ever disagree with OpenVPN.
+		if strings.HasPrefix(part, openVPNOptionsError) {
+			break
+		}
+	}
+
+	return resp, received, false, nil
 }
 
 func (c *Client) waitForCommandResponse(
@@ -419,19 +468,24 @@ func validateCommandResponse(commandName, resp string, passthrough bool) (string
 	return resp, nil
 }
 
-// discardCommandResponse preserves command-response ordering after the caller
-// stops waiting for a command that was already sent.
-func (c *Client) discardCommandResponse() {
+// discardCommandResponses preserves command-response ordering after the caller
+// stops waiting for a command that was already sent. count is the number of
+// responses that are still outstanding.
+func (c *Client) discardCommandResponses(count int) {
 	defer func() {
 		c.commandTimer.Stop()
 
 		c.commandLock <- struct{}{}
 	}()
 
-	select {
-	case <-c.commandResponseCh:
-	case <-c.shutdownCh:
-	case <-c.commandTimer.C:
+	for range count {
+		select {
+		case <-c.commandResponseCh:
+		case <-c.shutdownCh:
+			return
+		case <-c.commandTimer.C:
+			return
+		}
 	}
 }
 
@@ -442,6 +496,12 @@ func (c *Client) SendCommandf(ctx context.Context, format string, a ...any) (str
 
 // rawCommand writes a command followed by CRLF to the management interface.
 func (c *Client) rawCommand(ctx context.Context, cmd, logCommand string) error {
+	// Every write to the management interface passes this check, also the
+	// constant commands and the password.
+	if err := checkManagementCommand(cmd); err != nil {
+		return err
+	}
+
 	if c.logger.Enabled(ctx, slog.LevelDebug) {
 		c.logger.LogAttrs(ctx, slog.LevelDebug, "send command", slog.String("command", logCommand))
 	}

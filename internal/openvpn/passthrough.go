@@ -187,26 +187,19 @@ func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.C
 			continue
 		}
 
-		// Decide on the command name the way OpenVPN does. Comparing the raw
-		// first field would let '"client-auth-nt" CID KID' through.
-		commandName, ok := openVPNCommandName(line)
+		params, reason := checkPassThroughLine(line)
+		if reason != "" {
+			c.writeToPassThroughClient("ERROR: command not allowed")
+			logger.LogAttrs(ctx, slog.LevelWarn, "pass-through: "+reason)
+
+			continue
+		}
+
+		commandName := params[0]
 
 		logger.LogAttrs(ctx, slog.LevelDebug, "received command", slog.String("command", commandName))
 
 		switch {
-		case !ok:
-			// OpenVPN does not answer a line without a command, for example
-			// a comment. Waiting for its response would time out and drop the
-			// management connection.
-			c.writeToPassThroughClient("ERROR: command not allowed")
-			logger.LogAttrs(ctx, slog.LevelWarn, "pass-through: line without a valid command rejected")
-
-			continue
-		case passThroughCommandReserved(commandName):
-			c.writeToPassThroughClient("ERROR: command not allowed")
-			logger.LogAttrs(ctx, slog.LevelWarn, "pass-through: reserved command rejected", slog.String("command", commandName))
-
-			continue
 		case line == "hold":
 			c.writeToPassThroughClient("SUCCESS: hold release succeeded")
 
@@ -218,7 +211,7 @@ func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.C
 			return nil
 		}
 
-		resp, err = c.SendCommand(ctx, line, true)
+		resp, err = c.sendCommandResponses(ctx, line, true, openVPNResponseCount(params))
 		if err != nil {
 			logger.LogAttrs(
 				ctx,
@@ -239,6 +232,36 @@ func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.C
 	return nil
 }
 
+// checkPassThroughLine decides whether a pass-through line may be forwarded to
+// OpenVPN. It returns the parameters as OpenVPN reads them, or the reason why
+// the line is rejected.
+func checkPassThroughLine(line string) ([]string, string) {
+	// OpenVPN would drop control bytes and split an over-long line, so the
+	// command it runs could differ from the one checked below.
+	if err := checkManagementLine(line); err != nil {
+		return nil, "line rejected: " + err.Error()
+	}
+
+	// Decide on the command the way OpenVPN does. Comparing the raw first
+	// field would let '"client-auth-nt" CID KID' through.
+	params, ok := openVPNParseLine(line)
+
+	switch {
+	case !ok:
+		// OpenVPN does not answer a line without a command, for example a
+		// comment. Waiting for its response would time out and drop the
+		// management connection. A line that parse_line rejects gets an error
+		// response, but there is no reason to forward it.
+		return nil, "line without a valid command rejected"
+	case !isPlainCommandName(line, params[0]):
+		return nil, "command name must be lower-case letters, digits and hyphens"
+	case passThroughCommandReserved(params[0]):
+		return nil, "reserved command rejected: " + params[0]
+	}
+
+	return params, ""
+}
+
 // passThroughCommandReserved reports whether a pass-through client must not
 // run the command. commandName must come from openVPNCommandName.
 func passThroughCommandReserved(commandName string) bool {
@@ -248,7 +271,11 @@ func passThroughCommandReserved(commandName string) bool {
 	// "env-filter" applies to openvpn-auth-oauth2's own management connection.
 	// With a level above 0, OpenVPN prints the client's peer-info and drops the
 	// real common_name, so a client could choose its common_name.
-	case "client-auth", "client-auth-nt", "client-deny", "client-pending-auth", "env-filter", "test":
+	// "certificate", "rsa-sig" and "pk-sig" switch OpenVPN to multi-line input
+	// without a response, so the next command of openvpn-auth-oauth2 would be
+	// read as their input.
+	case "client-auth", "client-auth-nt", "client-deny", "client-pending-auth", "env-filter", "test",
+		"certificate", "rsa-sig", "pk-sig":
 		return true
 	default:
 		return false
@@ -323,121 +350,39 @@ func (c *Client) setupUNIXSocketPermissions() error {
 	return nil
 }
 
-// openVPNCommandName returns the command name that the OpenVPN management
-// interface dispatches for line. ok is false if OpenVPN dispatches no command,
-// for an empty line, a comment or a line it cannot parse.
-//
-// It mirrors OpenVPN: command_line_add() in manage.c drops every byte that is
-// neither printable (>= 32, except DEL) nor a newline, then parse_line() in
-// options_parse.c splits the line into parameters, resolving double quotes,
-// single quotes and backslash escapes. So '"client-auth-nt"' and
-// "client\x01-auth-nt" both name the command client-auth-nt.
-//
-//nolint:cyclop // keeps the order of checks in OpenVPN's parse_line.
-func openVPNCommandName(line string) (string, bool) {
-	var (
-		name      strings.Builder
-		backslash bool
-		state     = parseStateInitial
-	)
+// isPlainCommandName reports whether the first field of line, split on spaces
+// only, is commandName and consists of lower-case letters, digits and hyphens.
+// All OpenVPN management commands have such names, so any quoting or escaping
+// in the command name is rejected instead of being interpreted.
+func isPlainCommandName(line, commandName string) bool {
+	firstField, _, _ := strings.Cut(line, " ")
+	if firstField == "" || firstField != commandName {
+		return false
+	}
 
-	// parse_line also processes the terminating NUL, which counts as space.
-	for i := 0; i <= len(line); i++ {
-		var char byte
-
-		if i < len(line) {
-			char = line[i]
-			if char < 32 || char == 127 {
-				continue // dropped by command_line_add
-			}
-		}
-
-		if !backslash && char == '\\' && state != parseStateSingleQuoted {
-			backslash = true
-
-			continue
-		}
-
-		out, next := parseLineStep(state, char, backslash)
-
-		if next == parseStateDone {
-			return name.String(), true
-		}
-
-		if next == parseStateInvalid {
-			return "", false
-		}
-
-		// parse_line rejects the whole line on a backslash before any other
-		// character than a backslash, a double quote or a space.
-		if backslash && out != 0 && out != '\\' && out != '"' && !isOpenVPNSpace(out) {
-			return "", false
-		}
-
-		backslash = false
-		state = next
-
-		if out != 0 {
-			name.WriteByte(out)
+	for i := range len(firstField) {
+		char := firstField[i]
+		if (char < 'a' || char > 'z') && (char < '0' || char > '9') && char != '-' {
+			return false
 		}
 	}
 
-	// Empty line or unterminated quote.
-	return "", false
+	return true
 }
 
-type parseLineState int
-
-const (
-	parseStateInitial parseLineState = iota
-	parseStateUnquoted
-	parseStateQuoted
-	parseStateSingleQuoted
-	parseStateDone
-	parseStateInvalid
-)
-
-// parseLineStep is one step of the state machine of OpenVPN's parse_line() for
-// the first parameter. It returns the byte to append to the parameter, if any,
-// and the next state. parseStateInvalid means that the line is a comment.
-//
-//nolint:cyclop // a direct port of the parse_line state machine.
-func parseLineStep(state parseLineState, char byte, backslash bool) (byte, parseLineState) {
-	switch state {
-	case parseStateInitial:
-		switch {
-		case isOpenVPNSpace(char):
-			return 0, parseStateInitial
-		case char == ';' || char == '#':
-			return 0, parseStateInvalid
-		case !backslash && char == '"':
-			return 0, parseStateQuoted
-		case !backslash && char == '\'':
-			return 0, parseStateSingleQuoted
-		default:
-			return char, parseStateUnquoted
-		}
-	case parseStateUnquoted:
-		if !backslash && isOpenVPNSpace(char) {
-			return 0, parseStateDone
-		}
-	case parseStateQuoted:
-		if !backslash && char == '"' {
-			return 0, parseStateDone
-		}
-	case parseStateSingleQuoted:
-		if char == '\'' {
-			return 0, parseStateDone
-		}
-	case parseStateDone, parseStateInvalid:
-		return 0, parseStateInvalid
+// openVPNResponseCount returns how many responses OpenVPN sends for the
+// command params. state, log and echo handle their first and their second
+// parameter one after the other (man_dispatch_command in manage.c), and each
+// prints one response, for example "log on all".
+func openVPNResponseCount(params []string) int {
+	if len(params) < 3 {
+		return 1
 	}
 
-	return char, state
-}
-
-// isOpenVPNSpace mirrors space() in OpenVPN's options_parse.c for the bytes
-// that remain after command_line_add.
-func isOpenVPNSpace(c byte) bool {
-	return c == 0 || c == ' '
+	switch params[0] {
+	case "state", "log", "echo":
+		return 2
+	default:
+		return 1
+	}
 }

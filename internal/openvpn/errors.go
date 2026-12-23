@@ -15,6 +15,8 @@ var (
 	ErrErrorResponse                        = errors.New("error response")
 	ErrConnectionTerminated                 = errors.New("openvpn management interface connection terminated")
 	ErrClientConfigEndLine                  = errors.New("client config must not contain a line that is exactly END")
+	ErrManagementLineTooLong                = errors.New("line for the OpenVPN management interface is too long")
+	ErrManagementLineControlByte            = errors.New("line for the OpenVPN management interface contains a control character")
 	ErrUnexpectedResponseFromVersionCommand = errors.New("unexpected response from version command")
 	ErrRequireManagementInterfaceVersion5   = errors.New("openvpn-auth-oauth2 requires OpenVPN management interface version 5 or higher")
 	ErrEnforceUniqueUserUnsupported         = errors.New(

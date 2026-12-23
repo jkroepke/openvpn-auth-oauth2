@@ -3,6 +3,7 @@ package config_test
 import (
 	"html/template"
 	"net/url"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -177,6 +178,44 @@ func TestValidate(t *testing.T) {
 				},
 			},
 			"openvpn.addr: invalid URL. only tcp://addr or unix://addr scheme supported",
+		},
+		{
+			"openvpn password too long",
+			config.Config{
+				HTTP: config.HTTP{
+					BaseURL:  types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Secret:   testsuite.Secret,
+					Template: config.Defaults.HTTP.Template,
+				},
+				OAuth2: config.OAuth2{
+					Client: config.OAuth2Client{ID: "ID", Secret: testsuite.Secret},
+					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+				},
+				OpenVPN: config.OpenVPN{
+					Addr:     types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Password: types.Secret(strings.Repeat("a", 769)),
+				},
+			},
+			"openvpn.password must not be longer than 768 bytes",
+		},
+		{
+			"openvpn password with control character",
+			config.Config{
+				HTTP: config.HTTP{
+					BaseURL:  types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+					Secret:   testsuite.Secret,
+					Template: config.Defaults.HTTP.Template,
+				},
+				OAuth2: config.OAuth2{
+					Client: config.OAuth2Client{ID: "ID", Secret: testsuite.Secret},
+					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
+				},
+				OpenVPN: config.OpenVPN{
+					Addr:     types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Password: types.Secret("pass\x01word"),
+				},
+			},
+			"openvpn.password must not contain control characters",
 		},
 		{
 			"valkey refresh storage without url",

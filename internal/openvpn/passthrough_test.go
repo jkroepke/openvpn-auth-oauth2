@@ -394,3 +394,90 @@ func forwardPassThroughCommand(t *testing.T, suite *testsuite.Suite, passThrough
 	suite.SendMessagef(t, response)
 	passThroughConn.ExpectMessage(t, response)
 }
+
+func TestPassThroughLineGuard(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := newPassThroughTestConfig("")
+
+	suite, passThroughConn, passThroughNetConn := setupPassThroughConnection(ctx, t, openvpn.SchemeTCP, &conf)
+	require.True(t, authenticatePassThroughConnection(t, conf, passThroughNetConn, passThroughConn, false))
+	passThroughConn.ExpectMessage(t, openvpn.WelcomeBanner)
+
+	// OpenVPN drops the first 1025 bytes of an over-long line and runs the rest.
+	passThroughConn.SendAndExpectMessage(t, "status "+strings.Repeat("A", 1024)+"Xclient-auth-nt 0 1", "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, "status "+strings.Repeat("A", 762), "ERROR: command not allowed")
+
+	// OpenVPN drops control characters.
+	passThroughConn.SendAndExpectMessage(t, "st\x01atus", "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, "status\t2", "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, "status\x7f", "ERROR: command not allowed")
+
+	// Command names are plain lower-case words.
+	passThroughConn.SendAndExpectMessage(t, `"status"`, "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, "STATUS", "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, `stat\ us`, "ERROR: command not allowed")
+
+	// Lines that OpenVPN's parse_line rejects are not forwarded.
+	passThroughConn.SendAndExpectMessage(t, "kill "+strings.Repeat("A", 257), "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, `kill "John`, "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, `kill Jo\hn`, "ERROR: command not allowed")
+
+	// Multi-line input commands without a response.
+	passThroughConn.SendAndExpectMessage(t, "certificate", "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, "rsa-sig", "ERROR: command not allowed")
+	passThroughConn.SendAndExpectMessage(t, "pk-sig", "ERROR: command not allowed")
+
+	// The longest allowed line and quoted arguments are forwarded.
+	maxLine := "kill " + strings.Repeat("A", 256) + " " + strings.Repeat("B", 256) + " " + strings.Repeat("C", 249)
+	require.Len(t, maxLine, 768)
+	forwardPassThroughCommand(t, suite, passThroughConn, maxLine, "ERROR: common name 'AAA' not found")
+	forwardPassThroughCommand(t, suite, passThroughConn, `kill "John Doe"`, "SUCCESS: common name 'John Doe' found, 1 client(s) killed")
+
+	assert.NotContains(t, suite.Logs(), "client-auth-nt 0 1\"")
+}
+
+func TestPassThroughTwoResponses(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := newPassThroughTestConfig("")
+
+	suite, passThroughConn, passThroughNetConn := setupPassThroughConnection(ctx, t, openvpn.SchemeTCP, &conf)
+	require.True(t, authenticatePassThroughConnection(t, conf, passThroughNetConn, passThroughConn, false))
+	passThroughConn.ExpectMessage(t, openvpn.WelcomeBanner)
+
+	for _, tc := range []struct {
+		command   string
+		responses []string
+	}{
+		{command: "state", responses: []string{"1703401559,CONNECTED,SUCCESS,,,,,\r\nEND"}},
+		{command: "state on", responses: []string{"SUCCESS: real-time state notification set to ON"}},
+		{command: "state on all", responses: []string{"SUCCESS: real-time state notification set to ON", "1703401559,CONNECTED,SUCCESS,,,,,\r\nEND"}},
+		{command: "log on all", responses: []string{"SUCCESS: real-time log notification set to ON", "1703401559,I,line\r\nEND"}},
+		{command: "echo all on", responses: []string{"1703401559,,echo\r\nEND", "SUCCESS: real-time echo notification set to ON"}},
+		{command: "log x y", responses: []string{
+			"ERROR: log parameter must be 'on' or 'off' or some number n or 'all'",
+			"ERROR: log parameter must be 'on' or 'off' or some number n or 'all'",
+		}},
+		// A parse error is always the only response, even where two are expected.
+		{command: "log on all", responses: []string{"ERROR: Options error: Residual parse state (2)"}},
+	} {
+		passThroughConn.SendMessagef(t, tc.command)
+		suite.ExpectMessage(t, tc.command)
+
+		for _, response := range tc.responses {
+			suite.SendMessagef(t, response)
+		}
+
+		passThroughConn.ExpectMessage(t, strings.Join(tc.responses, "\r\n"))
+
+		// The next command gets its own response.
+		forwardPassThroughCommand(t, suite, passThroughConn, "pid", "SUCCESS: pid=7")
+	}
+}
