@@ -169,6 +169,52 @@ func TestAcceptClientReportsClientConfigReasonWithoutDenying(t *testing.T) {
 	}
 }
 
+// A CCD line that is exactly END would end the client-auth block, and the
+// lines after it would run as management commands.
+func TestAcceptClientRejectsClientConfigWithEndLine(t *testing.T) {
+	t.Parallel()
+
+	for _, content := range []string{
+		"push \"route 10.0.0.0 255.0.0.0\"\nEND\nclient-kill 1\n",
+		"push \"route 10.0.0.0 255.0.0.0\"\r\n  END  \r\n",
+		"END",
+	} {
+		t.Run(content, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			conf := config.Defaults
+			conf.OpenVPN.ClientConfig.Enabled = true
+			conf.OpenVPN.ClientConfig.Path = types.FS{FS: fstest.MapFS{
+				"alice.conf": &fstest.MapFile{Data: []byte(content)},
+			}}
+
+			suite := testsuite.New(&conf)
+			errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
+			openVPNClient := suite.GetOpenVPNClient()
+
+			suite.ExpectVersionAndReleaseHold(t)
+
+			err := openVPNClient.AcceptClient(ctx, suite.GetLogger(), state.ClientIdentifier{CID: 1, KID: 2}, "alice", "alice")
+			require.ErrorIs(t, err, openvpn.ErrClientConfigEndLine)
+			require.Equal(t, deny.ClientConfigUnavailable, deny.ReasonOf(err, deny.AcceptFailed))
+
+			require.NoError(t, suite.GetManagementInterfaceConn().Close())
+
+			select {
+			case err := <-errOpenVPNClientCh:
+				if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+					require.NoError(t, err)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+			}
+		})
+	}
+}
+
 func TestAcceptClientEnforcesUniqueUser(t *testing.T) {
 	t.Parallel()
 

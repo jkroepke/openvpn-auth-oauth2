@@ -286,15 +286,21 @@ func (c *Client) readClientConfig(username string) ([]string, error) {
 	result := make([]string, 0, n+1)
 
 	for {
-		i := strings.IndexByte(content, '\n')
-		if i < 0 {
-			result = append(result, content)
+		line, rest, found := strings.Cut(content, "\n")
 
+		// The lines are sent inside a client-auth block, which a line that is
+		// exactly END ends. The lines after it would run as management commands.
+		if strings.TrimSpace(line) == "END" {
+			return nil, fmt.Errorf("client config file %q: %w", clientConfigPath, ErrClientConfigEndLine)
+		}
+
+		result = append(result, line)
+
+		if !found {
 			break
 		}
 
-		result = append(result, content[:i])
-		content = content[i+1:]
+		content = rest
 	}
 
 	return result, nil

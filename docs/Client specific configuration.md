@@ -24,6 +24,10 @@ a returned `<name>.conf` file is not found, the default behavior is to ignore th
 missing file and continue. Set `openvpn.client-config.ignore-not-found: false`
 to deny the client instead.
 
+A configuration file must not contain a line that is exactly `END`. The lines
+are sent inside a `client-auth` block that such a line would end, so
+openvpn-auth-oauth2 denies the client instead.
+
 ## Resolver
 
 Client config names are resolved with

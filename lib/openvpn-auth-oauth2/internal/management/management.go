@@ -345,10 +345,19 @@ scan:
 		case strings.HasPrefix(line, "client-auth"):
 			complete := false
 
-			for scanner.Scan() {
-				line += newline + strings.TrimSpace(scanner.Text())
+			var block strings.Builder
 
-				if strings.HasSuffix(line, "END") {
+			block.WriteString(line)
+
+			for scanner.Scan() {
+				configLine := strings.TrimSpace(scanner.Text())
+
+				block.WriteString(newline)
+				block.WriteString(configLine)
+
+				// Like OpenVPN, only a line that is exactly END ends the
+				// block, not a config line that merely ends with END.
+				if configLine == "END" {
 					complete = true
 
 					break
@@ -358,6 +367,8 @@ scan:
 			if !complete {
 				break scan // client disconnected mid-multiline command
 			}
+
+			line = block.String()
 
 			cmd = "client-auth"
 		default:

@@ -360,6 +360,18 @@ func TestServer_PendingPoller(t *testing.T) {
 			},
 		},
 		{
+			name:    "client-auth with config line ending in END",
+			command: "client-auth 2 0\r\nsetenv FOO END\r\npush \"reneg-sec 0\"\r\nEND",
+			resp:    "SUCCESS: client-auth command succeeded",
+			testFn: func(t *testing.T, response *management.Response) {
+				t.Helper()
+
+				require.Equal(t, uint32(2), response.ClientID)
+				require.Equal(t, management.ClientAuthAccept, response.ClientAuth)
+				require.Equal(t, "setenv FOO END\r\npush \"reneg-sec 0\"", response.ClientConfig)
+			},
+		},
+		{
 			name:    "client-deny without reason",
 			command: "client-deny 3 0",
 			resp:    "SUCCESS: client-deny command succeeded",
