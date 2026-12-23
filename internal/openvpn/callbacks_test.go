@@ -657,6 +657,11 @@ func TestAcceptPendingClientAfterRestart(t *testing.T) {
 	// OpenVPN restarts: it disconnects alice, and mallory gets client ID 0.
 	suite.SendMessagef(t, ">CLIENT:DISCONNECT,0\r\n>CLIENT:ENV,common_name=alice\r\n>CLIENT:ENV,END")
 
+	// The reader handles the DISCONNECT asynchronously.
+	require.Eventually(t, func() bool {
+		return !openVPNClient.PendingClientMatches(alice.Client, oldBinding)
+	}, 5*time.Second, 10*time.Millisecond)
+
 	err = openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), alice.Client, oldBinding, "alice")
 	require.ErrorIs(t, err, openvpn.ErrPendingAuthNotFound)
 	require.Equal(t, deny.SignInLinkStale, deny.ReasonOf(err, deny.AcceptFailed))
