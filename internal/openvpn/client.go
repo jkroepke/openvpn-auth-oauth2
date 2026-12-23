@@ -53,7 +53,7 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) {
 	}
 
 	switch client.Reason {
-	case "REAUTH":
+	case clientReasonReauth:
 		if !c.conf.OpenVPN.ReAuthentication {
 			logger.LogAttrs(ctx, slog.LevelInfo, "client re-authentication not enabled")
 			c.DenyClient(ctx, logger, state.ClientIdentifier{CID: client.CID, KID: client.KID}, deny.ReAuthenticationDisabled)
@@ -62,7 +62,7 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) {
 		}
 
 		fallthrough
-	case "CONNECT":
+	case clientReasonConnect:
 		c.handleClientAuthentication(ctx, logger, client)
 	case "ESTABLISHED":
 		c.clientEstablished(ctx, logger, client)
@@ -257,10 +257,31 @@ func (c *Client) startClientAuth(ctx context.Context, logger *slog.Logger, clien
 		return err
 	}
 
+	return c.sendSignInLink(ctx, logger, client, encryptedOIDCState, command)
+}
+
+// sendSignInLink records the sign-in link for the authentication of client and
+// then sends command, the client-pending-auth that shows it. Recording first
+// means a fast browser cannot finish the sign-in before the link is known. If
+// the client has started another authentication or disconnected since this
+// event, the event is stale and nothing is sent.
+func (c *Client) sendSignInLink(
+	ctx context.Context, logger *slog.Logger, client connection.Client, encryptedState state.EncryptedState, command string,
+) error {
+	binding, err := state.BindingOf(encryptedState)
+	if err != nil {
+		return fmt.Errorf("bind the sign-in link: %w", err)
+	}
+
+	if !c.pendingAuth.bind(client.CID, client.PendingAuthSlot, binding) {
+		logger.LogAttrs(ctx, slog.LevelInfo, "client changed before the sign-in link was issued, skipping stale event")
+
+		return nil
+	}
+
 	logger.LogAttrs(ctx, slog.LevelInfo, "sent client-pending-auth command")
 
-	_, err = c.SendCommand(ctx, command, false)
-	if err != nil {
+	if _, err = c.SendCommand(ctx, command, false); err != nil {
 		return fmt.Errorf("error sending client-pending-auth command: %w", err)
 	}
 

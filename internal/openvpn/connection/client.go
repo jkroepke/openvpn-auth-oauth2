@@ -33,9 +33,12 @@ type Client struct {
 	// DuplicateEnv is the first security-relevant environment variable that
 	// appeared more than once in the message. OpenVPN never sends a variable
 	// twice, so a non-empty value means the message must not be trusted.
-	DuplicateEnv      string
-	KID               uint64
-	CID               uint64
+	DuplicateEnv string
+	KID          uint64
+	CID          uint64
+	// PendingAuthSlot is the slot that the management reader opened for this
+	// CONNECT or REAUTH event in the table of pending sign-ins.
+	PendingAuthSlot   uint64
 	UsernameIsDefined int
 }
 

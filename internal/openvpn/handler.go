@@ -231,6 +231,15 @@ func (c *Client) handleClientMessage(ctx context.Context, message string) error 
 
 	c.pendingClientAddress = clientAddress{}
 
+	// Keep the table of pending sign-ins in the order of the management
+	// stream, before the event goes to a worker.
+	switch client.Reason {
+	case clientReasonConnect, clientReasonReauth:
+		client.PendingAuthSlot = c.pendingAuth.open(client.CID, client.KID)
+	case "DISCONNECT":
+		c.pendingAuth.remove(client.CID)
+	}
+
 	select {
 	case c.clientsCh <- client:
 	case <-ctx.Done():

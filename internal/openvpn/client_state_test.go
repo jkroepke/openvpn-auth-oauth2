@@ -108,7 +108,7 @@ func (c *recordingStateOAuth2Client) EncryptState(oidcState state.State) (state.
 
 	c.states = append(c.states, oidcState)
 
-	return "state", nil
+	return "c3RhdGU", nil // any valid raw URL-base64 text
 }
 
 func (c *recordingStateOAuth2Client) encryptedStates() []state.State {

@@ -29,9 +29,9 @@ func clientDenyTestConfig(clientDeny config.OpenVPNClientDeny) config.Config {
 }
 
 // TestClientDenyFailedSecondSignIn opens the sign-in link of a connected client
-// again and lets the second sign-in fail at the provider. With
-// openvpn.client-deny=always, the connected client is denied; with
-// unauthorized-only, nothing is sent to OpenVPN. See issue #1328.
+// again. A link decides its client once, so the second sign-in is refused and
+// nothing is sent to OpenVPN, with every openvpn.client-deny setting. See
+// issue #1328.
 func TestClientDenyFailedSecondSignIn(t *testing.T) {
 	t.Parallel()
 
@@ -59,10 +59,9 @@ func TestClientDenyFailedSecondSignIn(t *testing.T) {
 				return http.ErrUseLastResponse
 			}
 
-			session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+			session := suite.IssueSignInLink(t, state.State{
 				Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345",
 			})
-			require.NoError(t, err)
 
 			// First sign-in: the client is accepted.
 			resp, _, err := suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
@@ -84,41 +83,20 @@ func TestClientDenyFailedSecondSignIn(t *testing.T) {
 			require.NoError(t, <-errCh)
 			require.Equal(t, http.StatusOK, resp.StatusCode, suite.Logs())
 
-			// Second sign-in with the same link; the provider answers with an error.
-			httpClient.CheckRedirect = func(_ *http.Request, _ []*http.Request) error {
-				return http.ErrUseLastResponse
-			}
-
-			resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
+			// Second sign-in with the same link. The link was used, so it is
+			// refused before the provider, and nothing goes to OpenVPN with any
+			// openvpn.client-deny setting.
+			resp, body, err := suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/start?state="+session, nil, http.NoBody) //nolint:bodyclose
 			require.NoError(t, err)
-			require.Equal(t, http.StatusFound, resp.StatusCode, suite.Logs())
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode, suite.Logs())
+			require.Contains(t, string(body), `<div id="errorID">`, suite.Logs())
 
-			callbackURL := "/oauth2/callback?error=access_denied&state=" + session
+			// A provider error for the used link does not deny the connected client either.
+			resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, "/oauth2/callback?error=access_denied&state="+session, nil, http.NoBody) //nolint:bodyclose
+			require.NoError(t, err)
+			require.Equal(t, http.StatusBadRequest, resp.StatusCode, suite.Logs())
 
-			go func() {
-				var err error
-
-				resp, _, err = suite.DoHTTPRequest(t, http.MethodGet, callbackURL, nil, http.NoBody) //nolint:bodyclose
-				errCh <- err
-			}()
-
-			if tc.clientDeny == config.OpenVPNClientDenyAlways {
-				suite.ExpectMessage(t, `client-deny 0 1 "client rejected"`)
-				suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
-			}
-
-			select {
-			case err := <-errCh:
-				require.NoError(t, err)
-			case <-time.After(2 * time.Second):
-				t.Fatalf("the failed second sign-in sent %q to OpenVPN. Logs:\n\n%s", suite.ReadLine(t), suite.Logs())
-			}
-
-			require.Equal(t, http.StatusInternalServerError, resp.StatusCode, suite.Logs())
-
-			if tc.clientDeny == config.OpenVPNClientDenyUnauthorizedOnly {
-				require.Contains(t, suite.Logs(), "openvpn.client-deny is unauthorized-only")
-			}
+			require.NotContains(t, suite.Logs(), "deny OpenVPN client")
 		})
 	}
 }
@@ -139,10 +117,9 @@ func TestClientDenyUnauthorizedOnlyIPAddrMismatch(t *testing.T) {
 	suite.SetupMockEnvironment(ctx, t, nil)
 	suite.ExpectVersionAndReleaseHold(t)
 
-	session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+	session := suite.IssueSignInLink(t, state.State{
 		Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "192.0.2.1", IPPort: "12345",
 	})
-	require.NoError(t, err)
 
 	var (
 		resp   *http.Response
@@ -185,10 +162,9 @@ func TestClientDenyUnauthorizedOnlyDeniesUnauthorizedUser(t *testing.T) {
 	suite.SetupMockEnvironment(ctx, t, nil)
 	suite.ExpectVersionAndReleaseHold(t)
 
-	session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+	session := suite.IssueSignInLink(t, state.State{
 		Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1", IPPort: "12345",
 	})
-	require.NoError(t, err)
 
 	var (
 		resp   *http.Response
@@ -214,4 +190,39 @@ func TestClientDenyUnauthorizedOnlyDeniesUnauthorizedUser(t *testing.T) {
 
 	require.NoError(t, reqErr)
 	require.Equal(t, http.StatusForbidden, resp.StatusCode, suite.Logs())
+}
+
+// TestSignInLinkNotIssuedForWaitingClient opens a sign-in link with a valid
+// state that the daemon did not issue for a waiting client, as after an
+// OpenVPN restart. The link is refused and nothing is sent to OpenVPN.
+func TestSignInLinkNotIssuedForWaitingClient(t *testing.T) {
+	t.Parallel()
+
+	conf := clientDenyTestConfig(config.OpenVPNClientDenyAlways)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	suite := testsuite.New(&conf)
+	suite.SetupMockEnvironment(ctx, t, nil)
+	suite.ExpectVersionAndReleaseHold(t)
+
+	session, err := state.Encrypt(testsuite.NewCipher(t), state.State{
+		Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "name"}, IPAddr: "127.0.0.1",
+	})
+	require.NoError(t, err)
+
+	for _, path := range []string{
+		"/oauth2/start?state=" + session,
+		"/oauth2/callback?code=code&state=" + session,
+		"/oauth2/callback?error=access_denied&state=" + session,
+	} {
+		resp, body, err := suite.DoHTTPRequest(t, http.MethodGet, path, nil, http.NoBody) //nolint:bodyclose
+		require.NoError(t, err)
+		require.Equal(t, http.StatusBadRequest, resp.StatusCode, path, suite.Logs())
+		require.Contains(t, string(body), `<div id="errorID">`, suite.Logs())
+	}
+
+	require.Contains(t, suite.Logs(), "this sign-in link is no longer valid")
+	require.NotContains(t, suite.Logs(), "command=client-")
 }

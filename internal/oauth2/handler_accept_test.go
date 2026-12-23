@@ -74,16 +74,21 @@ type failingOpenVPNClient struct {
 	denyReasons []deny.Reason
 }
 
-func (c *failingOpenVPNClient) AcceptClient(
+func (c *failingOpenVPNClient) AcceptPendingClient(
 	context.Context,
 	*slog.Logger,
 	state.ClientIdentifier,
+	state.Binding,
 	string,
 	...string,
 ) error {
 	return c.acceptErr
 }
 
-func (c *failingOpenVPNClient) DenyClient(_ context.Context, _ *slog.Logger, _ state.ClientIdentifier, reason deny.Reason) {
+func (c *failingOpenVPNClient) DenyPendingClient(_ context.Context, _ *slog.Logger, _ state.ClientIdentifier, _ state.Binding, reason deny.Reason) {
 	c.denyReasons = append(c.denyReasons, reason)
+}
+
+func (c *failingOpenVPNClient) PendingClientMatches(state.ClientIdentifier, state.Binding) bool {
+	return true
 }

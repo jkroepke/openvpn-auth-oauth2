@@ -632,3 +632,173 @@ func TestAcceptClientOverrideUsernameWithoutValidateUser(t *testing.T) {
 		})
 	}
 }
+
+// A sign-in link issued before an OpenVPN restart must not decide the client
+// that got the same client ID after the restart.
+func TestAcceptPendingClientAfterRestart(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := config.Defaults
+	conf.HTTP.Secret = testsuite.Secret
+
+	suite := testsuite.New(&conf)
+	errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
+	openVPNClient := suite.GetOpenVPNClient()
+
+	suite.ExpectVersionAndReleaseHold(t)
+
+	alice := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "alice"}}
+	oldBinding, err := state.BindingOf(suite.IssueSignInLink(t, alice))
+	require.NoError(t, err)
+
+	// OpenVPN restarts: it disconnects alice, and mallory gets client ID 0.
+	suite.SendMessagef(t, ">CLIENT:DISCONNECT,0\r\n>CLIENT:ENV,common_name=alice\r\n>CLIENT:ENV,END")
+
+	err = openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), alice.Client, oldBinding, "alice")
+	require.ErrorIs(t, err, openvpn.ErrPendingAuthNotFound)
+	require.Equal(t, deny.SignInLinkStale, deny.ReasonOf(err, deny.AcceptFailed))
+
+	mallory := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "mallory"}}
+	newBinding, err := state.BindingOf(suite.IssueSignInLink(t, mallory))
+	require.NoError(t, err)
+
+	require.False(t, openVPNClient.PendingClientMatches(alice.Client, oldBinding))
+	require.ErrorIs(t, openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), alice.Client, oldBinding, "alice"), openvpn.ErrPendingAuthNotFound)
+	require.ErrorIs(t, openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), alice.Client, state.Binding{}, "alice"), openvpn.ErrPendingAuthNotFound)
+	openVPNClient.DenyPendingClient(ctx, suite.GetLogger(), mallory.Client, oldBinding, deny.ClientRejected)
+
+	// mallory's own link works once. The first line OpenVPN gets is this
+	// client-auth, so nothing was sent for the old link.
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), mallory.Client, newBinding, "mallory")
+	}()
+
+	require.Equal(t, "client-auth 0 1", suite.ReadLine(t))
+
+	for line := ""; line != "END"; {
+		line = suite.ReadLine(t)
+	}
+
+	suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+	require.NoError(t, <-errCh)
+
+	require.ErrorIs(t, openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), mallory.Client, newBinding, "mallory"), openvpn.ErrPendingAuthNotFound)
+	openVPNClient.DenyPendingClient(ctx, suite.GetLogger(), mallory.Client, newBinding, deny.ClientRejected)
+	require.Contains(t, suite.Logs(), "the sign-in link is no longer valid for it")
+
+	require.NoError(t, suite.GetManagementInterfaceConn().Close())
+
+	select {
+	case err := <-errOpenVPNClientCh:
+		if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+			require.NoError(t, err)
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+	}
+}
+
+// Two callbacks with the same link race: exactly one client-auth is written.
+func TestAcceptPendingClientConcurrentSameLink(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := config.Defaults
+	conf.HTTP.Secret = testsuite.Secret
+
+	suite := testsuite.New(&conf)
+	_ = suite.SetupManagementEnvironment(ctx, t, nil)
+	openVPNClient := suite.GetOpenVPNClient()
+
+	suite.ExpectVersionAndReleaseHold(t)
+
+	alice := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "alice"}}
+	binding, err := state.BindingOf(suite.IssueSignInLink(t, alice))
+	require.NoError(t, err)
+
+	const callbacks = 8
+
+	errCh := make(chan error, callbacks)
+
+	for range callbacks {
+		go func() {
+			errCh <- openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), alice.Client, binding, "alice")
+		}()
+	}
+
+	require.Equal(t, "client-auth 0 1", suite.ReadLine(t))
+
+	for line := ""; line != "END"; {
+		line = suite.ReadLine(t)
+	}
+
+	suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+
+	var accepted int
+
+	for range callbacks {
+		if err := <-errCh; err == nil {
+			accepted++
+		} else {
+			require.ErrorIs(t, err, openvpn.ErrPendingAuthNotFound)
+		}
+	}
+
+	require.Equal(t, 1, accepted)
+
+	// A deny for the used link sends nothing: the next line is the pid command.
+	openVPNClient.DenyPendingClient(ctx, suite.GetLogger(), alice.Client, binding, deny.ClientRejected)
+
+	go func() {
+		_, _ = openVPNClient.SendCommand(ctx, "pid", false)
+	}()
+
+	require.Equal(t, "pid", suite.ReadLine(t))
+	suite.SendMessagef(t, "SUCCESS: pid=1")
+}
+
+// An accept that fails after the link was used leaves the client pending and
+// says so.
+func TestAcceptPendingClientFailsAfterConsume(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := config.Defaults
+	conf.HTTP.Secret = testsuite.Secret
+
+	suite := testsuite.New(&conf)
+	_ = suite.SetupManagementEnvironment(ctx, t, nil)
+	openVPNClient := suite.GetOpenVPNClient()
+
+	suite.ExpectVersionAndReleaseHold(t)
+
+	alice := state.State{Client: state.ClientIdentifier{CID: 0, KID: 1, CommonName: "alice"}}
+	binding, err := state.BindingOf(suite.IssueSignInLink(t, alice))
+	require.NoError(t, err)
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		errCh <- openVPNClient.AcceptPendingClient(ctx, suite.GetLogger(), alice.Client, binding, "alice")
+	}()
+
+	require.Equal(t, "client-auth 0 1", suite.ReadLine(t))
+
+	for line := ""; line != "END"; {
+		line = suite.ReadLine(t)
+	}
+
+	suite.SendMessagef(t, "ERROR: client-auth command failed")
+	require.Error(t, <-errCh)
+	require.Contains(t, suite.Logs(), "the client stays pending until auth-pending-timeout")
+	require.False(t, openVPNClient.PendingClientMatches(alice.Client, binding))
+}
