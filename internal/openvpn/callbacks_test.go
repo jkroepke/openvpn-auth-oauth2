@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
@@ -166,6 +167,55 @@ func TestAcceptClientReportsClientConfigReasonWithoutDenying(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+	}
+}
+
+// OpenVPN drops control characters and splits lines longer than 768 bytes, so
+// it would read a different client config line than the one in the file.
+func TestAcceptClientRejectsClientConfigLineOpenVPNWouldChange(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		content string
+		err     error
+	}{
+		"control character": {content: "push \"echo a\"\nE\x01ND\nclient-kill 999\n", err: openvpn.ErrManagementLineControlByte},
+		"tab":               {content: "iroute\t10.0.0.0 255.0.0.0\n", err: openvpn.ErrManagementLineControlByte},
+		"long line":         {content: "push \"echo " + strings.Repeat("a", 760) + "\"\n", err: openvpn.ErrManagementLineTooLong},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			conf := config.Defaults
+			conf.OpenVPN.ClientConfig.Enabled = true
+			conf.OpenVPN.ClientConfig.Path = types.FS{FS: fstest.MapFS{
+				"alice.conf": &fstest.MapFile{Data: []byte(tc.content)},
+			}}
+
+			suite := testsuite.New(&conf)
+			errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
+			openVPNClient := suite.GetOpenVPNClient()
+
+			suite.ExpectVersionAndReleaseHold(t)
+
+			err := openVPNClient.AcceptClient(ctx, suite.GetLogger(), state.ClientIdentifier{CID: 1, KID: 2}, "alice", "alice")
+			require.ErrorIs(t, err, tc.err)
+			require.Equal(t, deny.ClientConfigUnavailable, deny.ReasonOf(err, deny.AcceptFailed))
+
+			require.NoError(t, suite.GetManagementInterfaceConn().Close())
+
+			select {
+			case err := <-errOpenVPNClientCh:
+				if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+					require.NoError(t, err)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+			}
+		})
 	}
 }
 
