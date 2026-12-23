@@ -8,6 +8,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/lib/openvpn-auth-oauth2/internal/management"
@@ -21,6 +22,7 @@ const (
 )
 
 var (
+	ErrNotRegularFile        = errors.New("not a regular file with a single link")
 	ErrAuthControlFileNotSet = errors.New("auth_control_file not set")
 	ErrAuthPendingFileNotSet = errors.New("auth_pending_file not set")
 	ErrUnsafeEnvVar          = errors.New("environment variable contains CR or LF")
@@ -79,7 +81,7 @@ func (c *Client) WriteToAuthFile(auth string) error {
 		return ErrAuthControlFileNotSet
 	}
 
-	if err := os.WriteFile(c.AuthControlFile, []byte(auth), 0o600); err != nil {
+	if err := writeExistingFile(c.AuthControlFile, []byte(auth)); err != nil {
 		return fmt.Errorf("write to file %s: %w", c.AuthControlFile, err)
 	}
 
@@ -91,7 +93,7 @@ func (c *Client) WriteAuthFailedReason(reason string) error {
 		return nil
 	}
 
-	if err := os.WriteFile(c.AuthFailedReasonFile, []byte(reason), 0o600); err != nil {
+	if err := writeExistingFile(c.AuthFailedReasonFile, []byte(reason)); err != nil {
 		return fmt.Errorf("write to failed reason file %s: %w", c.AuthFailedReasonFile, err)
 	}
 
@@ -111,7 +113,7 @@ func (c *Client) WriteAuthPending(resp *management.Response) error {
 	}
 
 	pendingData := fmt.Sprintf("%s\nwebauth\n%s\n", resp.Timeout, resp.Message)
-	if err := os.WriteFile(c.AuthPendingFile, []byte(pendingData), 0o600); err != nil {
+	if err := writeExistingFile(c.AuthPendingFile, []byte(pendingData)); err != nil {
 		return fmt.Errorf("write to pending file %s: %w", c.AuthPendingFile, err)
 	}
 
@@ -155,4 +157,48 @@ func (c *Client) buildMessage(header string, connectionID int64, includeConnecti
 	sb.WriteString("\r\n>CLIENT:ENV,END")
 
 	return sb.String()
+}
+
+// writeExistingFile replaces the content of the file at path, which OpenVPN
+// created for this authentication (key_state_gen_auth_control_files() opens it
+// with O_CREAT|O_EXCL). The answer may come minutes later, after OpenVPN
+// deleted the file, and the file is usually in a world-writable directory such
+// as /tmp, so:
+//
+//   - the file is never created: a missing file means OpenVPN no longer waits;
+//   - a symlink is not followed (O_NOFOLLOW);
+//   - the open does not block on a FIFO (O_NONBLOCK);
+//   - nothing is truncated before the opened file is checked to be a regular
+//     file with a single link, so a hard link to another file is not changed.
+func writeExistingFile(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return fmt.Errorf("open: %w", err)
+	}
+
+	defer file.Close()
+
+	info, err := file.Stat()
+	if err != nil {
+		return fmt.Errorf("stat: %w", err)
+	}
+
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !info.Mode().IsRegular() || !ok || uint64(stat.Nlink) != 1 { //nolint:unconvert // Nlink is uint16 on darwin, uint32 on freebsd
+		return ErrNotRegularFile
+	}
+
+	if err = file.Truncate(0); err != nil {
+		return fmt.Errorf("truncate: %w", err)
+	}
+
+	if _, err = file.Write(data); err != nil {
+		return fmt.Errorf("write: %w", err)
+	}
+
+	if err = file.Close(); err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }

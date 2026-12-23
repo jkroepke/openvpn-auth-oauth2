@@ -4,6 +4,7 @@ package openvpn
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -109,7 +110,22 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 
 	logger.DebugContext(p.ctx, "env", slog.Any("env", redactedEnvList(envArray)))
 
-	resp, err := p.managementClient.ClientAuth(p.ctx, currentClientID, openVPNClient.GetConnectMessage())
+	resp, lateRespCh, err := p.managementClient.ClientAuth(p.ctx, currentClientID, openVPNClient.GetConnectMessage())
+	if errors.Is(err, management.ErrNoInitialResponse) {
+		perClientContext.mu.Lock()
+		perClientContext.clientID = currentClientID
+		perClientContext.mu.Unlock()
+
+		// Do not hold OpenVPN's only thread any longer. Deferred auth without
+		// an auth_pending_file is plain deferred auth: OpenVPN waits for the
+		// auth_control_file, which the poller writes.
+		logger.InfoContext(p.ctx, "no answer yet, deferring authentication")
+
+		go p.awaitDeferredDecision(logger, openVPNClient, perClientContext, currentClientID, management.LateResponseTimeout, lateRespCh, true)
+
+		return c.OpenVPNPluginFuncDeferred
+	}
+
 	if err != nil {
 		logger.ErrorContext(
 			p.ctx, "send client to management interface",
@@ -167,63 +183,8 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 		logger.InfoContext(p.ctx, "authentication pending")
 
 		// The goroutine waits for the final auth decision from openvpn-auth-oauth2
-		// and writes the result to the auth control file. It observes p.ctx so that
-		// it terminates promptly on plugin shutdown instead of lingering until timeout.
-		go func(respCh <-chan *management.Response) {
-			resp, err := p.managementClient.WaitPendingPoller(p.ctx, currentClientID, pendingTimeout, respCh)
-			if err != nil {
-				logger.ErrorContext(
-					p.ctx, "poll deferred auth state",
-					slog.Any("err", err),
-				)
-
-				return
-			}
-
-			switch resp.ClientAuth {
-			case management.ClientAuthAccept:
-				// Publish the client config before signaling authentication success.
-				// OpenVPN may invoke CLIENT_CONNECT_V2 as soon as it observes the
-				// auth control file change.
-				perClientContext.setClientConfig(resp.ClientConfig)
-
-				if err := openVPNClient.WriteToAuthFile("1"); err != nil {
-					resp.Acknowledge(err)
-					logger.ErrorContext(
-						p.ctx, "write to auth file",
-						slog.Any("err", err),
-					)
-
-					return
-				}
-
-				resp.Acknowledge(nil)
-				logger.InfoContext(p.ctx, "authentication accepted")
-			case management.ClientAuthDeny:
-				handleAuthDenied(p.ctx, logger, openVPNClient, resp)
-
-				if err := openVPNClient.WriteToAuthFile("0"); err != nil {
-					resp.Acknowledge(err)
-					logger.ErrorContext(
-						p.ctx, "write to auth file",
-						slog.Any("err", err),
-					)
-
-					return
-				}
-
-				resp.Acknowledge(nil)
-			case management.ClientAuthPending:
-				// A deferred auth decision must be final; a second pending response is a protocol error.
-				err := fmt.Errorf("unexpected auth state while waiting for deferred auth: %s", resp.ClientAuth)
-				resp.Acknowledge(err)
-				logger.ErrorContext(p.ctx, "unexpected auth state", slog.Any("err", err))
-			default:
-				err := fmt.Errorf("unknown auth state: %s", resp.ClientAuth)
-				resp.Acknowledge(err)
-				logger.ErrorContext(p.ctx, "unknown auth state", slog.Any("err", err))
-			}
-		}(pendingRespCh)
+		// and writes the result to the auth control file.
+		go p.awaitDeferredDecision(logger, openVPNClient, perClientContext, currentClientID, pendingTimeout, pendingRespCh, false)
 
 		resp.Acknowledge(nil)
 
@@ -234,6 +195,102 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 		p.logger.ErrorContext(p.ctx, "unknown client auth response from management interface", slog.Any("err", err))
 
 		return c.OpenVPNPluginFuncError
+	}
+}
+
+// awaitDeferredDecision waits for the final auth decision from
+// openvpn-auth-oauth2 and writes it to the auth control file. It observes p.ctx
+// so that it ends promptly on plugin shutdown.
+//
+// late is true when the daemon did not answer within the initial wait and
+// AUTH_USER_PASS_VERIFY returned without an auth_pending_file. OpenVPN reads
+// that file only right after the call, so a late client-pending-auth cannot be
+// shown to the client any more and the client is denied instead.
+//
+// The file paths come from this call's environment. OpenVPN creates new files
+// for every authentication and deletes the old ones, and the writes never
+// create a file, so a late answer cannot land in a later authentication.
+func (p *PluginHandle) awaitDeferredDecision(
+	logger *slog.Logger, openVPNClient *client.Client, perClientContext *ClientContext,
+	clientID uint64, timeout time.Duration, respCh <-chan *management.Response, late bool,
+) {
+	resp, err := p.managementClient.WaitPendingPoller(p.ctx, clientID, timeout, respCh)
+	if err != nil {
+		p.handleDeferredWaitError(logger, openVPNClient, err, late)
+
+		return
+	}
+
+	switch resp.ClientAuth {
+	case management.ClientAuthAccept:
+		// Publish the client config before signaling authentication success.
+		// OpenVPN may invoke CLIENT_CONNECT_V2 as soon as it observes the
+		// auth control file change.
+		perClientContext.setClientConfig(resp.ClientConfig)
+
+		if err := openVPNClient.WriteToAuthFile("1"); err != nil {
+			resp.Acknowledge(err)
+			logger.ErrorContext(
+				p.ctx, "write to auth file; OpenVPN may have given up on the client already",
+				slog.Any("err", err),
+			)
+
+			return
+		}
+
+		resp.Acknowledge(nil)
+		logger.InfoContext(p.ctx, "authentication accepted")
+	case management.ClientAuthDeny:
+		handleAuthDenied(p.ctx, logger, openVPNClient, resp)
+
+		if err := openVPNClient.WriteToAuthFile("0"); err != nil {
+			resp.Acknowledge(err)
+			logger.ErrorContext(
+				p.ctx, "write to auth file; OpenVPN may have given up on the client already",
+				slog.Any("err", err),
+			)
+
+			return
+		}
+
+		resp.Acknowledge(nil)
+	case management.ClientAuthPending:
+		// A deferred auth decision must be final; a second pending response is a protocol error.
+		err := fmt.Errorf("unexpected auth state while waiting for deferred auth: %s", resp.ClientAuth)
+		if late {
+			err = errors.New("client-pending-auth arrived after OpenVPN stopped waiting for the sign-in link")
+
+			writeAuthFailedReason(p.ctx, logger, openVPNClient, "authentication took too long, please reconnect")
+			p.writeAuthControl(logger, openVPNClient, "0")
+		}
+
+		resp.Acknowledge(err)
+		logger.ErrorContext(p.ctx, "unexpected auth state", slog.Any("err", err))
+	default:
+		err := fmt.Errorf("unknown auth state: %s", resp.ClientAuth)
+		resp.Acknowledge(err)
+		logger.ErrorContext(p.ctx, "unknown auth state", slog.Any("err", err))
+	}
+}
+
+func (p *PluginHandle) handleDeferredWaitError(logger *slog.Logger, openVPNClient *client.Client, err error, late bool) {
+	logger.ErrorContext(
+		p.ctx, "poll deferred auth state",
+		slog.Any("err", err),
+	)
+
+	// Deny only on a timeout. A canceled context means the plugin is
+	// closing, and OpenVPN no longer waits for this file.
+	if late && errors.Is(err, management.ErrResponseTimeout) {
+		// OpenVPN also gives up after hand-window; answer before that.
+		writeAuthFailedReason(p.ctx, logger, openVPNClient, "authentication timed out")
+		p.writeAuthControl(logger, openVPNClient, "0")
+	}
+}
+
+func (p *PluginHandle) writeAuthControl(logger *slog.Logger, openVPNClient *client.Client, auth string) {
+	if err := openVPNClient.WriteToAuthFile(auth); err != nil {
+		logger.ErrorContext(p.ctx, "write to auth file", slog.Any("err", err))
 	}
 }
 
