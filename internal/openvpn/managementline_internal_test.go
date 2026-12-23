@@ -21,8 +21,10 @@ func TestManagementLineLimitIsBufferMinusRecvChunk(t *testing.T) {
 func TestCheckManagementLineControlBytes(t *testing.T) {
 	t.Parallel()
 
+	// END with a control byte after the E, which OpenVPN would read as END.
 	for b := range 0x20 {
-		require.ErrorIs(t, checkManagementLine("E"+string(rune(b))+"ND"), ErrManagementLineControlByte, "byte 0x%02x", b)
+		line := "END"[:1] + string(rune(b)) + "END"[1:]
+		require.ErrorIs(t, checkManagementLine(line), ErrManagementLineControlByte, "byte 0x%02x", b)
 	}
 
 	require.ErrorIs(t, checkManagementLine("E\x7fND"), ErrManagementLineControlByte)
