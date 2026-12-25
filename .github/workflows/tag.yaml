@@ -28,6 +28,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
         run: |
+          # A run started on another branch by mistake would release its commit.
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Run this workflow on main, not on $GITHUB_REF"
+            exit 1
+          fi
+
           gh api --method POST "repos/$GH_REPO/git/refs" \
             -f "ref=refs/tags/$TAG" \
             -f "sha=$GITHUB_SHA"
