@@ -82,6 +82,11 @@ func (c *Client) writeToPassThroughClient(message string) {
 func (c *Client) handlePassThroughClient(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
 
+	// Reads have no deadline, so end them when the management client stops,
+	// also on a configuration reload.
+	stopCloser := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stopCloser()
+
 	var (
 		err    error
 		logger *slog.Logger
@@ -105,7 +110,9 @@ func (c *Client) handlePassThroughClient(ctx context.Context, conn net.Conn) {
 	scanner.Buffer(make([]byte, 0, bufio.MaxScanTokenSize), bufio.MaxScanTokenSize)
 
 	if err = c.handlePassThroughClientAuth(ctx, conn, scanner); err != nil {
-		logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
+		if ctx.Err() == nil {
+			logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
+		}
 
 		return
 	}
@@ -123,7 +130,7 @@ func (c *Client) handlePassThroughClient(ctx context.Context, conn net.Conn) {
 		err = sessionErr
 	}
 
-	if err != nil {
+	if err != nil && ctx.Err() == nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
 	}
 
