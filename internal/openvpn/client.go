@@ -34,15 +34,7 @@ const (
 )
 
 func (c *Client) processClient(ctx context.Context, client connection.Client) {
-	logger := slog.New(c.logger.Handler().WithAttrs([]slog.Attr{
-		slog.String("ip", client.IPAddr+":"+client.IPPort),
-		slog.Uint64("cid", client.CID),
-		slog.Uint64("kid", client.KID),
-		slog.String("common_name", client.CommonName),
-		slog.String("reason", client.Reason),
-		slog.String("session_id", client.SessionID),
-		slog.String("session_state", client.SessionState),
-	}))
+	logger := c.clientLogger(client)
 
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -80,6 +72,25 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) {
 		// not know must never end the management connection.
 		logger.LogAttrs(ctx, slog.LevelWarn, "ignoring client event with unknown reason")
 	}
+}
+
+// clientLogger returns a logger with the attributes of client. The address is
+// left out if log.vpn-client-ip is false.
+func (c *Client) clientLogger(client connection.Client) *slog.Logger {
+	attrs := make([]slog.Attr, 0, 7)
+
+	if c.conf.Log.VPNClientIP {
+		attrs = append(attrs, slog.String("ip", client.IPAddr+":"+client.IPPort))
+	}
+
+	return slog.New(c.logger.Handler().WithAttrs(append(attrs,
+		slog.Uint64("cid", client.CID),
+		slog.Uint64("kid", client.KID),
+		slog.String("common_name", client.CommonName),
+		slog.String("reason", client.Reason),
+		slog.String("session_id", client.SessionID),
+		slog.String("session_state", client.SessionState),
+	)))
 }
 
 // rejectDuplicateEnv handles a client event in which a security-relevant

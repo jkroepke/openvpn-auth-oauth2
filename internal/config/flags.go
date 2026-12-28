@@ -32,7 +32,8 @@ func (c *Config) flagSetLog(flagSet *flag.FlagSet) {
 		&c.Log.VPNClientIP,
 		"log.vpn-client-ip",
 		c.Log.VPNClientIP,
-		"log IP of VPN client. Useful to have an identifier between OpenVPN and openvpn-auth-oauth2.",
+		"log IP of VPN client. Useful to have an identifier between OpenVPN and openvpn-auth-oauth2. "+
+			"Without it, the IP still appears in the message of a failed http.check.ipaddr and in the debug log.",
 	)
 	flagSet.StringVar(
 		&c.Log.Format,
