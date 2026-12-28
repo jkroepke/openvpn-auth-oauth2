@@ -192,6 +192,7 @@ func TestRefreshReAuth(t *testing.T) {
 				conf.OAuth2.Refresh.Enabled = true
 				conf.OAuth2.Refresh.ValidateUser = false
 				conf.OAuth2.Refresh.UseSessionID = false
+				conf.OpenVPN.AuthTokenUser = false
 				conf.OpenVPN.ClientConfig.Enabled = true
 				conf.OpenVPN.ClientConfig.Expression = `["profile"]`
 				conf.OpenVPN.ClientConfig.Path = configTypesFS(map[string][]byte{
@@ -531,10 +532,8 @@ func TestRefreshReAuth(t *testing.T) {
 			})
 
 			switch {
-			case !tc.conf.OAuth2.Refresh.ValidateUser && tc.conf.OpenVPN.ClientConfig.Enabled:
+			case tc.conf.OpenVPN.ClientConfig.Enabled:
 				expectProfileClientAuth(t, suite, 1, 2)
-			case !tc.conf.OAuth2.Refresh.ValidateUser:
-				suite.ExpectMessage(t, "client-auth-nt 1 2")
 			case tc.conf.OpenVPN.OverrideUsername:
 				suite.ExpectMessage(t, "client-auth 1 2")
 
@@ -601,10 +600,8 @@ func TestRefreshReAuth(t *testing.T) {
 			}
 
 			switch {
-			case !tc.conf.OAuth2.Refresh.ValidateUser && tc.conf.OpenVPN.ClientConfig.Enabled:
+			case tc.conf.OpenVPN.ClientConfig.Enabled:
 				expectProfileClientAuth(t, suite, 1, 3)
-			case !tc.conf.OAuth2.Refresh.ValidateUser:
-				suite.ExpectMessage(t, "client-auth-nt 1 3")
 			case tc.conf.OpenVPN.OverrideUsername:
 				suite.ExpectMessage(t, "client-auth 1 3")
 
@@ -645,10 +642,8 @@ func TestRefreshReAuth(t *testing.T) {
 			)
 
 			switch {
-			case !tc.conf.OAuth2.Refresh.ValidateUser && tc.conf.OpenVPN.ClientConfig.Enabled:
+			case tc.conf.OpenVPN.ClientConfig.Enabled:
 				expectProfileClientAuth(t, suite, 1, 4)
-			case !tc.conf.OAuth2.Refresh.ValidateUser:
-				suite.ExpectMessage(t, "client-auth-nt 1 4")
 			case tc.conf.OpenVPN.OverrideUsername:
 				suite.ExpectMessage(t, "client-auth 1 4")
 
