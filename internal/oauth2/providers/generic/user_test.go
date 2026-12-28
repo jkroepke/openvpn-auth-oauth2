@@ -98,6 +98,30 @@ func TestGetUser(t *testing.T) {
 			},
 		},
 		{
+			name: "custom groups claim takes precedence over UserInfo groups",
+			conf: func() config.Config {
+				conf := config.Defaults
+				conf.OAuth2.GroupsClaim = "groups_direct"
+
+				return conf
+			}(),
+			token:    tokenWithClaims(map[string]any{"groups_direct": []string{"token-group"}}, idtoken.Claims{}),
+			userInfo: &types.UserInfo{Groups: []string{"userinfo-group"}},
+			expected: types.UserInfo{Groups: []string{"token-group"}},
+		},
+		{
+			name: "UserInfo groups do not replace a missing custom groups claim",
+			conf: func() config.Config {
+				conf := config.Defaults
+				conf.OAuth2.GroupsClaim = "groups_direct"
+
+				return conf
+			}(),
+			token:    tokenWithClaims(map[string]any{}, idtoken.Claims{}),
+			userInfo: &types.UserInfo{Groups: []string{"userinfo-group"}},
+			expected: types.UserInfo{},
+		},
+		{
 			name:  "UserInfo without ID token",
 			conf:  config.Defaults,
 			token: &idtoken.IDToken{},
