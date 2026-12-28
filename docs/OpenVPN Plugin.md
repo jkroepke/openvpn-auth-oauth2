@@ -78,6 +78,16 @@ instead when `openvpn.enforce-unique-user` or
 > [direct management interface](Configuration#direct-management-interface)
 > instead.
 
+> [!IMPORTANT]
+> OpenVPN must run in the foreground. The plugin does not work if OpenVPN forks
+> into the background with the `daemon` option, because a fork stops the threads
+> of the Go runtime. OpenVPN then ends at startup with an error. systemd units
+> with `Type=notify`, like `openvpn-server@.service`, are not affected, because
+> OpenVPN does not fork there. The `rc.d` script of the FreeBSD port starts
+> OpenVPN with `--daemon`. Run OpenVPN under a supervisor such as `daemon(8)`
+> instead, or use the
+> [direct management interface](Configuration#direct-management-interface).
+
 > [!NOTE]
 > Release archives contain the plugin for Linux AMD64, Linux ARM64, and FreeBSD
 > AMD64. Linux AMD64 and ARM64 DEB/RPM packages also contain the matching
