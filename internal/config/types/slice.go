@@ -12,6 +12,16 @@ import (
 
 type StringSlice []string
 
+// splitList splits a comma-separated list. [strings.Split] would return one
+// empty entry for an empty text.
+func splitList(text string) []string {
+	if strings.TrimSpace(text) == "" {
+		return make([]string, 0)
+	}
+
+	return strings.Split(text, ",")
+}
+
 // String returns the string representation of the URL.
 //
 //goland:noinspection GoMixedReceiverTypes
@@ -27,10 +37,16 @@ func (s StringSlice) MarshalText() ([]byte, error) {
 }
 
 // UnmarshalText implements the [encoding.TextUnmarshaler] interface.
+// An empty text is an empty list. Spaces around the entries are removed.
 //
 //goland:noinspection GoMixedReceiverTypes
 func (s *StringSlice) UnmarshalText(text []byte) error {
-	*s = strings.Split(string(text), ",")
+	stringList := splitList(string(text))
+	for i, value := range stringList {
+		stringList[i] = strings.TrimSpace(value)
+	}
+
+	*s = stringList
 
 	return nil
 }
@@ -91,10 +107,11 @@ func (s RegexpSlice) MarshalText() ([]byte, error) {
 }
 
 // UnmarshalText implements the [encoding.TextUnmarshaler] interface.
+// An empty text is an empty list.
 //
 //goland:noinspection GoMixedReceiverTypes
 func (s *RegexpSlice) UnmarshalText(text []byte) error {
-	return s.fromSlice(strings.Split(string(text), ","))
+	return s.fromSlice(splitList(string(text)))
 }
 
 // UnmarshalJSON implements the [json.Unmarshaler] interface.
