@@ -31,6 +31,18 @@ func TestHandlePluginUpListenFailure(t *testing.T) {
 	require.Equal(t, c.OpenVPNPluginFuncError, handle.handlePluginUp())
 }
 
+// OpenVPN calls PLUGIN_UP again after a SIGUSR1 restart without persist-tun.
+func TestHandlePluginUpKeepsRunningListener(t *testing.T) {
+	t.Parallel()
+
+	handle, managementConn := newConnectedTestPluginHandle(t)
+
+	require.Equal(t, c.OpenVPNPluginFuncSuccess, handle.handlePluginUp())
+
+	managementConn.SendMessagef(t, "hold release")
+	managementConn.ExpectMessage(t, "SUCCESS: hold released")
+}
+
 //nolint:paralleltest // handleAuthUserPassVerify increments the package-level clientIDCounter.
 func TestHandleAuthUserPassVerifyPendingFileWriteFailure(t *testing.T) {
 	clientIDCounter.Store(0)
