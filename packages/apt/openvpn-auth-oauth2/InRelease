@@ -3,35 +3,35 @@ Hash: SHA512
 
 Acquire-By-Hash: yes
 Architectures: amd64 arm64
-Date: Tue, 22 Dec 2026 19:24:43 +0000
+Date: Mon, 28 Dec 2026 21:11:10 +0000
 Description: openvpn-auth-oauth2 from jkroepke/openvpn-auth-oauth2
 Label: openvpn-auth-oauth2
 Origin: jkroepke
 MD5Sum:
- e274a36867b28310425a2f437d824122           128642 Packages
- b247e69ca77c05ec6f40fa38033d1cd5            24464 Packages.xz
+ 2bfea4b38896841df66243bbfe19c138           130356 Packages
+ 999e7958bdd39956c9f0683f314d4f67            24780 Packages.xz
 SHA1:
- 841bd9a06027b3d9268cfdbd1f2f85c76b073d5f           128642 Packages
- cf6c7db508007d7653ec63a5814ee50dffddb81b            24464 Packages.xz
+ 80efa42112f4ddc8d3ff45f59c65fb6cd5cb631d           130356 Packages
+ 0a753d5066210b1620d2ee13262bab7cf36e5e4a            24780 Packages.xz
 SHA256:
- e7ed04b1e79abeb397053c3fc2765f90225af08dbcb722f5998ebda3a44c491c           128642 Packages
- 538505833833b68f6d96eacec76d347ac0af30c08a3debf26b189104fe3ddfe0            24464 Packages.xz
+ 68ee488cfd133c80364f058f8438cd66090d05554bd3ce9e6437b0b7e25f73e5           130356 Packages
+ 70270fed196172c07530280fec2e2abcfa6a93d523207c2a20a7a68cb475485d            24780 Packages.xz
 SHA512:
- 2bfc9c21b1c75bb404c10e39a6e5f4d1c045cb4714f32229f9ac70ba8d116f92a720f56189dcb31d61adf94c4b83ea6533a8ce31c6bc254f34f1d3717db6272b           128642 Packages
- 178f8ffcef27bcda43ab005afd46e256a9de6d93840c814614a83b585dc9bd144c5d765b10cadc7ae59b8370f5c29a1a3385e743b0352743f87253333b063eba            24464 Packages.xz
+ d4186cd75b02d7bde4e660b7f4d7d78cd07847e563960e46f264f392a872734de0e54775830ff6cfacf57c607f59a0b98c5aebff4b5ae47b41c0a8f6f1aed60e           130356 Packages
+ 4ab97c9bce10e06430d05282699ffbf99f58fe07a19b95eddc8bd1578485f09aef303f7fe91b598b19db784ad4498ecbb8db603224c334fad47ad5089c9b8974            24780 Packages.xz
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEHzT5W08wvFsG4NfMP2GfFwAnkNgFAmsqznsACgkQP2GfFwAn
-kNh4kA//V0QAui6Hi1rEAWTcQRDwsg6o9+Vq+2qrpUHSM19fECcdpHCWOIx+O8h2
-yebrOHTqAqS1gFQpYsaSlREtHzGQRLkNZWlNebu6hoeqJ9kyRI8uZaeDtcQBvYP+
-lvdtoheLLSmTzHWqu036kSG+TeF+jzNoIroEoNJmQ9ZJpYW/CcR9bgD3+0OcO2sL
-IHjN9GiEiQEXn3030eGhedpeLAPO5K0ZqfgqG7ET7rGkBZFQrOlm6tjtODJgvY5L
-/ROYkrUXoR/MALILdBDIfXA7Qvo8whlScwb5SCMA0TxdtXzhIJ9VMS0U8S46HIOw
-nw4t6fithZteaT3QFBMNca1MFIoRV/NUO547j83b5UXYP25ai49rXK9moTgyjVI7
-rOwZRscOHWzDletFEhLbbHSZHrOmhsE2FKnm88O6NlwkaL2IziFaHtlMtQEqE4Ze
-C/7CnG5Z9+MCGHOwrSsHdxCLjl0Orm5SMIriqY9GFvnYDigeXURB2LNWlCn4+0li
-BOfgyuczWrgr1Z/nQZydj6zJIBom9LLnCX+BNZFOV4lIvjLJ69FXbRuT8Xd4bsJ3
-2YgcqQn6UZbRs2pO1K/swQIPDImJYeWNALkKVHNwFMywoYh+eE0rdOH/lRSBfwWL
-LEVHTSjQ3ehHWtIbpdLlLiOx5qgNS01X5nLAWrt2ahvBbAzy7FY=
-=9v2J
+iQIzBAEBCgAdFiEEHzT5W08wvFsG4NfMP2GfFwAnkNgFAmsy0G4ACgkQP2GfFwAn
+kNhlRA/7BfoknDDWNbiuD087Kg3vCAJihUY2sLSep4nTUBmjHFXPN+RfjTE6KNG3
+iPBgdWRyHmWwojeeoqwfZyn1uSxxYdIo7p75nYXQD1Cd+osjeFPEzjzmzH8J8S/k
+kwqE0iqndRbAm93t72vCaskJVLLrctx6/nIgAwaSjXZaDoqM4Jc+NHEhSPCl024r
+HnNN/aP/cEcjuNKzQ0yBl3X/a/TfMpwNuGTbzWE8Obu9aYialGKzk6/Ejjld46kb
+5XqHYv7olsM2j/3Fgq/JYaRYrqTkuz1oyfFFdEEkA8jfu2wm4gIEODvZ/l8Ot7xg
+8TwcUnoPBRf78D/ST9W8tluo8pxkMCDm12cPDfbj4Y72p65Cbr15CrMjg8+0oNx2
+l5rvdHsHC0yEacphK3FoNAoamy7fD7h1LzhL3B3gpnsbLkbGywTh7caZ9hQpHVWQ
+Caa3KlWqkDV9VXWibB6WwsVhKt/SPKIX0/sKIln3cDgj7KJ5WQVC5aPfynNt4c9n
+6B7LcCP3D9NihQjnlou94HIYVo4k6NGHvqyZ19dsOxQNAQTXQlB97v6qZyzhusHe
+Tbl6yfXSojVU3xO6821ZOOoOH8aiEWLVzzZaQEfN5hf9NYx+Ne1E+ZXE3GWnXQ9/
+Xr1o+/C8mTcUnRgvr1PN6T/QzIKPo/BF7w5ZCbP6Q5y9xqhx5NQ=
+=mKOT
 -----END PGP SIGNATURE-----
