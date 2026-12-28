@@ -306,6 +306,64 @@ func TestSilentReAuthenticationAsksForProfileIfNoneIsStored(t *testing.T) {
 	}
 }
 
+func TestSignInStateContainsClientIPForExpressions(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name      string
+		configure func(conf *config.Config)
+		expected  string
+	}{
+		{name: "defaults", configure: func(*config.Config) {}},
+		{
+			name:      "oauth2.validate.expression",
+			configure: func(conf *config.Config) { conf.OAuth2.Validate.Expression = "openvpn.ip != ''" },
+			expected:  "127.0.0.1",
+		},
+		{
+			name:      "oauth2.openvpn-username",
+			configure: func(conf *config.Config) { conf.OAuth2.OpenVPNUsername = "openvpn.ip" },
+			expected:  "127.0.0.1",
+		},
+		{
+			name:      "openvpn.client-config.expression",
+			configure: func(conf *config.Config) { conf.OpenVPN.ClientConfig.Expression = "[openvpn.ip]" },
+			expected:  "127.0.0.1",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+
+			conf := config.Defaults
+			conf.Log.VPNClientIP = false
+			tc.configure(&conf)
+
+			suite := testsuite.New(&conf)
+			suite.SetupManagementEnvironment(ctx, t, nil)
+
+			oauth2Client := newBlockingRefreshOAuth2Client()
+			suite.GetOpenVPNClient().SetOAuth2Client(oauth2Client)
+			suite.ExpectVersionAndReleaseHold(t)
+
+			suite.SendMessagef(
+				t,
+				">CLIENT:CONNECT,2,3\r\n>CLIENT:ENV,untrusted_ip=127.0.0.1\r\n>CLIENT:ENV,common_name=test\r\n"+
+					">CLIENT:ENV,IV_SSO=webauth\r\n>CLIENT:ENV,END",
+			)
+
+			line, err := readOpenVPNManagementLine(t, suite, time.Second)
+			require.NoError(t, err)
+			require.Contains(t, line, "client-pending-auth 2 3")
+			suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
+
+			require.Equal(t, tc.expected, oauth2Client.encrypted.Load().IPAddr)
+		})
+	}
+}
+
 func readOpenVPNManagementLine(t *testing.T, suite *testsuite.Suite, timeout time.Duration) (string, error) {
 	t.Helper()
 
@@ -319,6 +377,7 @@ func readOpenVPNManagementLine(t *testing.T, suite *testsuite.Suite, timeout tim
 type blockingRefreshOAuth2Client struct {
 	blockedFirst chan struct{}
 	releaseFirst chan struct{}
+	encrypted    atomic.Pointer[state.State]
 	releaseOnce  sync.Once
 	firstBlocked atomic.Bool
 }
@@ -365,7 +424,9 @@ func (c *blockingRefreshOAuth2Client) ResolveClientConfigNames(
 func (c *blockingRefreshOAuth2Client) ClientDisconnect(context.Context, *slog.Logger, connection.Client) {
 }
 
-func (c *blockingRefreshOAuth2Client) EncryptState(state.State) (state.EncryptedState, error) {
+func (c *blockingRefreshOAuth2Client) EncryptState(session state.State) (state.EncryptedState, error) {
+	c.encrypted.Store(&session)
+
 	return "c3RhdGU", nil // any valid raw URL-base64 text
 }
 

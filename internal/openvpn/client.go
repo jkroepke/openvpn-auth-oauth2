@@ -229,6 +229,14 @@ func stateClientIdentifier(client connection.Client) state.ClientIdentifier {
 	}
 }
 
+// hasCustomCELExpression reports whether an expression that can use openvpn.ip
+// is configured. The default of oauth2.openvpn-username does not use it.
+func (c *Client) hasCustomCELExpression() bool {
+	return c.conf.OAuth2.Validate.Expression != "" ||
+		c.conf.OpenVPN.ClientConfig.Expression != "" ||
+		(c.conf.OAuth2.OpenVPNUsername != "" && c.conf.OAuth2.OpenVPNUsername != config.Defaults.OAuth2.OpenVPNUsername)
+}
+
 // startClientAuth initiates the authentication process for the client.
 // The openvpn-auth-oauth2 plugin will send a client-pending-auth command to the OpenVPN management interface.
 func (c *Client) startClientAuth(ctx context.Context, logger *slog.Logger, client connection.Client) error {
@@ -248,7 +256,7 @@ func (c *Client) startClientAuth(ctx context.Context, logger *slog.Logger, clien
 		ipPort string
 	)
 
-	if c.conf.Log.VPNClientIP || c.conf.HTTP.Check.IPAddr || c.conf.OAuth2.Validate.Expression != "" {
+	if c.conf.Log.VPNClientIP || c.conf.HTTP.Check.IPAddr || c.hasCustomCELExpression() {
 		ipAddr = client.IPAddr
 	}
 
