@@ -63,7 +63,7 @@ The demo environment includes the following services:
 
 - `openvpn-auth-oauth2` application: [http://localhost:9000](http://localhost:9000)
 - Keycloak server: [http://localhost:8080](http://localhost:8080)
-- OpenVPN server: localhost:1194
+- OpenVPN server: localhost:1196
 
 ### Keycloak Admin Console
 
