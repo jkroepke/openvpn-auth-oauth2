@@ -9,9 +9,8 @@ case $1 in
   ;;
 
 *)
-  if id -g openvpn-auth-oauth2 >/dev/null 2>&1; then
-    groupdel openvpn-auth-oauth2 >/dev/null || true
-  fi
+  # The group stays, because config.yaml can stay too. A new group with the same
+  # ID could read the secrets in it.
 
   if ! command -v systemctl >/dev/null 2>&1; then
     exit 0
