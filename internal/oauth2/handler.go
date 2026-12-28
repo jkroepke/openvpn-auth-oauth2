@@ -91,9 +91,9 @@ func (c *Client) OAuth2Start() http.Handler {
 
 		authorizeParams := c.requestAuthorizeParams(session)
 
-		rp.AuthURLHandler(func() string {
+		withLoginCookies(encryptedOIDCState, rp.AuthURLHandler(func() string {
 			return encryptedOIDCState
-		}, c.relyingParty, authorizeParams...).ServeHTTP(w, r)
+		}, c.relyingParty, authorizeParams...)).ServeHTTP(w, r)
 	})
 }
 
@@ -154,10 +154,10 @@ func (c *Client) OAuth2Callback() http.Handler {
 			}
 		}
 
-		rp.CodeExchangeHandler(
+		withLoginCookies(encryptedOAuth2State, rp.CodeExchangeHandler(
 			codeExchangeHandler,
 			c.relyingParty,
-		).ServeHTTP(w, r)
+		)).ServeHTTP(w, r)
 	})
 }
 
