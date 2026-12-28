@@ -62,8 +62,9 @@ func (c *Client) processClient(ctx context.Context, client connection.Client) {
 			return
 		}
 
-		fallthrough
+		c.handleClientAuthentication(ctx, logger, client)
 	case clientReasonConnect:
+		c.forgetPreviousClient(ctx, logger, client)
 		c.handleClientAuthentication(ctx, logger, client)
 	case "ESTABLISHED":
 		c.clientEstablished(ctx, logger, client)
@@ -92,6 +93,16 @@ func (c *Client) rejectDuplicateEnv(ctx context.Context, logger *slog.Logger, cl
 
 	if client.Reason == "CONNECT" || client.Reason == "REAUTH" {
 		c.DenyClient(ctx, logger, state.ClientIdentifier{CID: client.CID, KID: client.KID}, deny.ClientRejected)
+	}
+}
+
+// forgetPreviousClient removes what is stored for an earlier client with the
+// same client ID. OpenVPN numbers clients from 0 again after a restart, and the
+// DISCONNECT of the earlier client is lost if the daemon was not connected at
+// that time, for example during a configuration reload.
+func (c *Client) forgetPreviousClient(ctx context.Context, logger *slog.Logger, client connection.Client) {
+	if c.oauth2 != nil {
+		c.oauth2.ClientDisconnect(ctx, logger, client)
 	}
 }
 

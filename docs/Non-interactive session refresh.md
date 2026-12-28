@@ -17,6 +17,8 @@ The refresh tokens are stored in an in-memory key-value store and
 [encrypted](Security%20considerations#encryption-of-sensitive-data).
 Each token is tied to either the OpenVPN client ID or OpenVPN session ID
 (only the session ID with the [Valkey storage](#valkey-storage)).
+OpenVPN reuses client IDs, so a token tied to a client ID is only used while that client stays connected, for example on `reneg-sec`.
+A client that connects again has to log in interactively.
 To keep them across restarts or share them between OpenVPN servers, see
 [Refresh token storage](#refresh-token-storage).
 

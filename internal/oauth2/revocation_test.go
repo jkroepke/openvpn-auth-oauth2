@@ -185,6 +185,37 @@ func TestSessionRevocation(t *testing.T) {
 	}
 }
 
+// TestClientIDReuse checks that a new client with the client ID of an earlier
+// one, whose disconnect was missed, does not inherit its login.
+func TestClientIDReuse(t *testing.T) {
+	t.Parallel()
+
+	for _, validateUser := range []bool{true, false} {
+		t.Run("ValidateUser="+strconv.FormatBool(validateUser), func(t *testing.T) {
+			t.Parallel()
+
+			suite := newRevocationSuite(t, validateUser, false)
+
+			authURL := suite.connect(t, 1, 2, "Initial")
+			status := suite.login(t, authURL, func() {
+				suite.ExpectMessage(t, "client-auth-nt 1 2")
+				suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+			})
+			require.Equal(t, http.StatusOK, status)
+
+			// connect expects an interactive login.
+			suite.connect(t, 1, 3, "Initial")
+			assert.Equal(t, 0, suite.GetSessionRegistry().Len())
+
+			// The state of the earlier client is gone for the renegotiation of the new one, too.
+			suite.SendMessagef(t, ">CLIENT:REAUTH,1,4\r\n>CLIENT:ENV,untrusted_ip=127.0.0.1\r\n>CLIENT:ENV,common_name=test\r\n"+
+				">CLIENT:ENV,IV_SSO=webauth\r\n>CLIENT:ENV,END")
+			assert.Contains(t, suite.ReadLine(t), "client-pending-auth 1 4 ")
+			suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
+		})
+	}
+}
+
 // TestSSFSessionRevocation runs the receiver against the mock transmitter:
 // a session-revoked event for the logged-in user terminates the client.
 func TestSSFSessionRevocation(t *testing.T) {

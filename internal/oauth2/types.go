@@ -29,6 +29,7 @@ type Client struct {
 	sessions         *sessionregistry.Registry
 	metrics          *metrics.Metrics
 	conf             *types2.Config
+	revocations      chan struct{} // limits revocations that run in the background
 	authorizeParams  []rp.URLParamOpt
 }
 

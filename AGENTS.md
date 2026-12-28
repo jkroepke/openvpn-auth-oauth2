@@ -139,6 +139,10 @@ other features (SSF, for example) can share the server; give each feature its
 own key namespace below `storage.valkey.key-prefix` (refresh tokens use
 `refresh:`). Unit tests use `miniredis` (test-only dependency).
 
+A client ID only identifies a client until it disconnects, and the `DISCONNECT`
+is lost while the daemon is not connected, for example during a reload. A
+`CONNECT` must therefore never use state stored under a client ID.
+
 ## Session registry
 
 `internal/sessionregistry` maps accepted OpenVPN clients to the OIDC identity

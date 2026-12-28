@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/oauth2/idtoken"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/oauth2/types"
@@ -21,6 +22,13 @@ import (
 const (
 	internalRefreshTokenPrefix = types.EmptyToken + "client-config:"
 	providerRefreshTokenPrefix = types.EmptyToken + "refresh-token:"
+
+	// revokeRefreshTokenTimeout limits a revocation that runs in the background.
+	revokeRefreshTokenTimeout = 30 * time.Second
+
+	// maxParallelRevocations keeps the provider from being flooded when OpenVPN
+	// restarts and all clients disconnect at once.
+	maxParallelRevocations = 10
 )
 
 // internalRefreshToken is the state stored for non-interactive authentication
@@ -49,7 +57,7 @@ func (c *Client) RefreshClientAuth(
 ) (types.RefreshResult, bool, error) {
 	clientID := c.getRefreshClientID(client)
 
-	refreshToken, hasRefreshToken, err := c.loadRefreshToken(ctx, logger, clientID)
+	refreshToken, hasRefreshToken, err := c.loadRefreshToken(ctx, logger, client, clientID)
 	if err != nil {
 		return types.RefreshResult{}, false, err
 	}
@@ -192,15 +200,33 @@ func decodeProviderRefreshToken(refreshToken string) (providerRefreshToken, erro
 
 // getRefreshClientID returns the token storage key for a reconnecting OpenVPN client.
 func (c *Client) getRefreshClientID(client connection.Client) string {
-	if c.conf.OAuth2.Refresh.UseSessionID && client.SessionID != "" {
+	if c.usesSessionID(client) {
 		return client.SessionID
 	}
 
 	return strconv.FormatUint(client.CID, 10)
 }
 
-// loadRefreshToken returns the stored refresh token and whether it can be used.
-func (c *Client) loadRefreshToken(ctx context.Context, logger *slog.Logger, clientID string) (string, bool, error) {
+// usesSessionID reports whether the refresh token of client is stored under its
+// OpenVPN session ID instead of its client ID.
+func (c *Client) usesSessionID(client connection.Client) bool {
+	return c.conf.OAuth2.Refresh.UseSessionID && client.SessionID != ""
+}
+
+// loadRefreshToken returns the refresh token stored under clientID and whether
+// client can use it.
+func (c *Client) loadRefreshToken(
+	ctx context.Context, logger *slog.Logger, client connection.Client, clientID string,
+) (string, bool, error) {
+	// A client ID identifies a client only while it is connected: OpenVPN
+	// numbers clients from 0 again after a restart. A CONNECT is always a new
+	// client, so refresh state stored under its client ID belongs to another one.
+	if client.Reason != "REAUTH" && !c.usesSessionID(client) {
+		logger.LogAttrs(ctx, slog.LevelDebug, "new client without session ID; interactive authentication is required")
+
+		return "", false, nil
+	}
+
 	refreshToken, err := c.storage.Get(ctx, clientID)
 	if err != nil {
 		if errors.Is(err, tokenstorage.ErrNotExists) {
@@ -358,17 +384,37 @@ func (c *Client) logRefreshTokenError(ctx context.Context, logger *slog.Logger, 
 }
 
 // ClientDisconnect removes the client from the session registry and purges
-// the refresh token from the [tokenstorage.Storage].
+// the refresh token from the [tokenstorage.Storage]. The token is revoked at
+// the provider in the background, because the next event of the client must not
+// wait for the provider.
 func (c *Client) ClientDisconnect(ctx context.Context, logger *slog.Logger, client connection.Client) {
 	c.unregisterClient(ctx, logger, client)
 
-	if !c.conf.OAuth2.Refresh.Enabled || c.conf.OAuth2.Refresh.UseSessionID {
+	// A token stored under an OpenVPN session ID stays for the next connection.
+	if !c.conf.OAuth2.Refresh.Enabled || c.usesSessionID(client) {
 		return
 	}
 
-	if err := c.deleteRefreshToken(ctx, logger, strconv.FormatUint(client.CID, 10)); err != nil {
+	refreshToken, err := c.removeRefreshToken(ctx, logger, strconv.FormatUint(client.CID, 10))
+	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
 	}
+
+	if refreshToken == "" {
+		return
+	}
+
+	ctx = context.WithoutCancel(ctx)
+
+	go func() {
+		c.revocations <- struct{}{}
+		defer func() { <-c.revocations }()
+
+		ctx, cancel := context.WithTimeout(ctx, revokeRefreshTokenTimeout)
+		defer cancel()
+
+		c.revokeRefreshToken(ctx, logger, refreshToken)
+	}()
 }
 
 // deleteRefreshToken deletes the refresh token stored under clientID and,
@@ -376,45 +422,64 @@ func (c *Client) ClientDisconnect(ctx context.Context, logger *slog.Logger, clie
 // A missing token is not an error. A failed provider revocation is logged,
 // because the token is gone locally either way.
 func (c *Client) deleteRefreshToken(ctx context.Context, logger *slog.Logger, clientID string) error {
+	refreshToken, err := c.removeRefreshToken(ctx, logger, clientID)
+	if err != nil {
+		return err
+	}
+
+	if refreshToken != "" {
+		c.revokeRefreshToken(ctx, logger, refreshToken)
+	}
+
+	return nil
+}
+
+// removeRefreshToken deletes the refresh token stored under clientID. It
+// returns the token if it has to be revoked at the provider.
+func (c *Client) removeRefreshToken(ctx context.Context, logger *slog.Logger, clientID string) (string, error) {
 	refreshToken, err := c.storage.Get(ctx, clientID)
 	if err != nil {
 		if errors.Is(err, tokenstorage.ErrNotExists) {
 			logger.LogAttrs(ctx, slog.LevelDebug, fmt.Errorf("error from token store: %w", err).Error())
 
-			return nil
+			return "", nil
 		}
 
 		// The token can't be read or revoked at the provider, but it must
 		// not stay in the store either.
 		if deleteErr := c.storage.Delete(ctx, clientID); deleteErr != nil {
-			return errors.Join(fmt.Errorf("error from token store: %w", err), deleteErr)
+			return "", errors.Join(fmt.Errorf("error from token store: %w", err), deleteErr)
 		}
 
 		logger.LogAttrs(ctx, slog.LevelWarn, fmt.Errorf("deleted unreadable refresh token: %w", err).Error())
 
-		return nil
+		return "", nil
 	}
 
 	if err = c.storage.Delete(ctx, clientID); err != nil {
-		return fmt.Errorf("error delete refresh token from storage: %w", err)
+		return "", fmt.Errorf("error delete refresh token from storage: %w", err)
 	}
 
 	if !c.conf.OAuth2.Refresh.ValidateUser {
-		return nil
+		return "", nil
 	}
 
 	storedToken, err := decodeProviderRefreshToken(refreshToken)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
 
-		return nil
+		return "", nil
 	}
 
+	return storedToken.RefreshToken, nil
+}
+
+// revokeRefreshToken revokes refreshToken at the provider. A failure is logged,
+// because the token is gone locally either way.
+func (c *Client) revokeRefreshToken(ctx context.Context, logger *slog.Logger, refreshToken string) {
 	logger.LogAttrs(ctx, slog.LevelDebug, "revoke refresh token")
 
-	if err = c.provider.RevokeRefreshToken(ctx, c.relyingParty, storedToken.RefreshToken); err != nil {
+	if err := c.provider.RevokeRefreshToken(ctx, c.relyingParty, refreshToken); err != nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
 	}
-
-	return nil
 }
