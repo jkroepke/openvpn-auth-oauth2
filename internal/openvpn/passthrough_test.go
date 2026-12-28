@@ -481,3 +481,24 @@ func TestPassThroughTwoResponses(t *testing.T) {
 		forwardPassThroughCommand(t, suite, passThroughConn, "pid", "SUCCESS: pid=7")
 	}
 }
+
+func TestPassThroughHoldRelease(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := newPassThroughTestConfig("")
+
+	suite, passThroughConn, passThroughNetConn := setupPassThroughConnection(ctx, t, openvpn.SchemeTCP, &conf)
+	require.True(t, authenticatePassThroughConnection(t, conf, passThroughNetConn, passThroughConn, false))
+	passThroughConn.ExpectMessage(t, openvpn.WelcomeBanner)
+
+	for _, command := range []string{"hold", "hold release", `hold  "release"`} {
+		passThroughConn.SendMessagef(t, command)
+		passThroughConn.ExpectMessage(t, "SUCCESS: hold release succeeded")
+	}
+
+	// Other hold commands are still forwarded, and nothing else was.
+	forwardPassThroughCommand(t, suite, passThroughConn, "hold off", "SUCCESS: hold flag set to OFF")
+}
