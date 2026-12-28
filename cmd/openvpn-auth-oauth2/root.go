@@ -318,7 +318,11 @@ func handleSignal(
 	switch sig {
 	case syscall.SIGHUP:
 		if err := appRuntime.Reload(ctx); err != nil {
-			appRuntime.Stop(err)
+			// A renewal hook may signal before both files are written.
+			logger.LogAttrs(
+				ctx, slog.LevelError, "TLS certificate reload failed, keeping current certificate",
+				slog.Any("err", err),
+			)
 		}
 	case SIGUSR1:
 		logger.LogAttrs(ctx, slog.LevelInfo, "reloading configuration")

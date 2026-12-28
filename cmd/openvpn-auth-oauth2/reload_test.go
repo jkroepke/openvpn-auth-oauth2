@@ -17,6 +17,7 @@ import (
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testlogger"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testsuite"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/utils"
+	"github.com/madflojo/testcerts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/net/nettest"
@@ -286,6 +287,9 @@ func TestReloadKeepsRunningOnInvalidConfig(t *testing.T) {
 		require.NoError(t, managementInterface.Close())
 	})
 
+	certFile, keyFile, err := testcerts.GenerateCertsToTempFile(t.TempDir())
+	require.NoError(t, err)
+
 	configFile := filepath.Join(t.TempDir(), "config.yaml")
 	validConfig := []byte("log:\n  level: debug\n")
 	require.NoError(t, os.WriteFile(configFile, validConfig, 0o600))
@@ -303,7 +307,10 @@ func TestReloadKeepsRunningOnInvalidConfig(t *testing.T) {
 			"openvpn-auth-oauth2",
 			"--config=" + configFile,
 			"--log.format=console",
-			"--http.baseurl=http://127.0.0.1:9000",
+			"--http.baseurl=https://127.0.0.1:9000",
+			"--http.tls=true",
+			"--http.cert=" + certFile,
+			"--http.key=" + keyFile,
 			"--http.secret=" + testsuite.Secret,
 			"--http.listen=127.0.0.1:0",
 			"--http.assets-path=../../internal/ui/assets",
@@ -370,6 +377,18 @@ func TestReloadKeepsRunningOnInvalidConfig(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return strings.Contains(buf.String(), "configuration reload failed, keeping current configuration")
 	}, 5*time.Second, 10*time.Millisecond, buf.String())
+
+	// The same goes for a certificate that is not completely written yet.
+	validKey, err := os.ReadFile(keyFile)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(keyFile, validKey[:len(validKey)/2], 0o600))
+	sendSignal(syscall.SIGHUP)
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(buf.String(), "TLS certificate reload failed, keeping current certificate")
+	}, 5*time.Second, 10*time.Millisecond, buf.String())
+
+	require.NoError(t, os.WriteFile(keyFile, validKey, 0o600))
 
 	// The daemon still serves the existing management connection.
 	managementConn.SendMessagef(t, ">INFO:still connected")
