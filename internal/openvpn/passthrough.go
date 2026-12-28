@@ -10,7 +10,6 @@ import (
 	"os"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/managementauth"
@@ -25,11 +24,7 @@ const writeTimeout = 1 * time.Second
 // interface and receive the responses.
 // The passthrough interface is disabled by default. To enable it, set the passthrough.enabled option to true in the
 // configuration file.
-//
-//nolint:cyclop,gocognit
 func (c *Client) handlePassThrough(ctx context.Context, errCh chan<- error) {
-	var conn net.Conn
-
 	listener, closer, err := c.setupPassThroughListener(ctx)
 	if err != nil {
 		errCh <- fmt.Errorf("error setup openvpn management pass-through listener: %w", err)
@@ -39,72 +34,24 @@ func (c *Client) handlePassThrough(ctx context.Context, errCh chan<- error) {
 
 	c.logger.LogAttrs(ctx, slog.LevelInfo, fmt.Sprintf("start pass-through listener on %s://%s", listener.Addr().Network(), listener.Addr().String()))
 
+	stopCloser := context.AfterFunc(ctx, func() {
+		c.logger.LogAttrs(ctx, slog.LevelInfo, "shutdown OpenVPN pass-through connection")
+		closer()
+	})
+
 	defer func() {
 		defer closer()
+
+		stopCloser()
 
 		if r := recover(); r != nil {
 			errCh <- fmt.Errorf("panic: %v; stack %s", r, debug.Stack())
 		}
 	}()
 
-	connMu := sync.Mutex{}
-
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				c.logger.LogAttrs(
-					ctx, slog.LevelError, "panic in handlePassThrough",
-					slog.Any("err", r),
-					slog.String("stack", string(debug.Stack())),
-				)
-			}
-		}()
-
-		var (
-			err     error
-			message string
-			ok      bool
-		)
-
-		for {
-			select {
-			case <-ctx.Done():
-				c.logger.LogAttrs(ctx, slog.LevelInfo, "shutdown OpenVPN pass-through connection")
-				closer()
-
-				return // Error somewhere, terminate
-			case message, ok = <-c.passThroughCh:
-				if !ok || message == "" || message == "\r\n" {
-					continue
-				}
-
-				connMu.Lock()
-
-				if conn == nil || c.passThroughConnected.Load() == 0 {
-					connMu.Unlock()
-
-					continue
-				}
-
-				_ = conn.SetWriteDeadline(time.Now().Add(writeTimeout))
-
-				if _, err = conn.Write([]byte(message + "\r\n")); err != nil {
-					remoteAddr := "<unknown>"
-					if conn != nil {
-						remoteAddr = conn.RemoteAddr().String()
-					}
-
-					c.logger.LogAttrs(ctx, slog.LevelWarn, fmt.Errorf("unable to write message to client %w", err).Error(), slog.String("client", remoteAddr))
-				}
-
-				connMu.Unlock()
-			}
-		}
-	}()
-
 	for {
 		// Listen for an incoming connection.
-		conn, err = listener.Accept()
+		conn, err := listener.Accept()
 		if err != nil {
 			if errors.Is(err, net.ErrClosed) || ctx.Err() != nil || c.closed.Load() == 1 {
 				return
@@ -116,20 +63,19 @@ func (c *Client) handlePassThrough(ctx context.Context, errCh chan<- error) {
 		}
 
 		c.handlePassThroughClient(ctx, conn)
-
-		c.passThroughConnected.Store(0)
-
-		connMu.Lock()
-
-		conn = nil
-
-		connMu.Unlock()
 	}
 }
 
+// writeToPassThroughClient sends message to the pass-through client, if one is
+// connected. It never blocks, because the management reader calls it: a client
+// that stops reading must not delay the VPN logins. Such a client is dropped.
 func (c *Client) writeToPassThroughClient(message string) {
-	if c.conf.OpenVPN.Passthrough.Enabled {
-		c.passThroughCh <- message
+	if message == "" || message == "\r\n" {
+		return
+	}
+
+	if session := c.passThroughSession.Load(); session != nil {
+		session.enqueue(message)
 	}
 }
 
@@ -164,17 +110,27 @@ func (c *Client) handlePassThroughClient(ctx context.Context, conn net.Conn) {
 		return
 	}
 
-	c.passThroughConnected.CompareAndSwap(0, 1)
-	c.writeToPassThroughClient(WelcomeBanner)
+	session := newPassThroughSession(conn)
+	session.enqueue(WelcomeBanner)
+	c.passThroughSession.Store(session)
 
-	if err = c.handlePassThroughClientCommands(ctx, conn, logger, scanner); err != nil {
+	err = c.handlePassThroughClientCommands(ctx, logger, scanner)
+
+	c.passThroughSession.Store(nil)
+
+	// A failed session closes the connection, so its error is the cause of err.
+	if sessionErr := session.finish(); sessionErr != nil {
+		err = sessionErr
+	}
+
+	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelWarn, err.Error())
 	}
 
 	logger.LogAttrs(ctx, slog.LevelInfo, "pass-through: closed connection")
 }
 
-func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.Conn, logger *slog.Logger, scanner *bufio.Scanner) error {
+func (c *Client) handlePassThroughClientCommands(ctx context.Context, logger *slog.Logger, scanner *bufio.Scanner) error {
 	var (
 		err  error
 		line string
@@ -208,8 +164,6 @@ func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.C
 			continue
 		case commandName == "exit", commandName == "quit":
 			// Forwarding would close openvpn-auth-oauth2's own management connection.
-			_ = conn.Close()
-
 			return nil
 		}
 
