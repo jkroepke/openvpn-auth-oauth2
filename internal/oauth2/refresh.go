@@ -227,6 +227,16 @@ func (c *Client) loadRefreshToken(
 		return "", false, nil
 	}
 
+	// OpenVPN gives a new client the client ID and the session ID of an earlier
+	// one, and reports a REAUTH, if it connects from the same address and port
+	// before the earlier client timed out. A client that continues its session
+	// presents its auth-token, so its state is neither Initial nor Invalid. The
+	// new client must not log in either, even if no token is stored: its login
+	// would be stored for the earlier client.
+	if client.Reason == "REAUTH" && (client.SessionState == "Initial" || client.SessionState == "Invalid") {
+		return "", false, types.ErrSessionNotContinued
+	}
+
 	refreshToken, err := c.storage.Get(ctx, clientID)
 	if err != nil {
 		if errors.Is(err, tokenstorage.ErrNotExists) {

@@ -465,7 +465,19 @@ func (c *Client) silentReAuthentication(
 	}
 
 	result, ok, err := c.oauth2.RefreshClientAuth(ctx, logger, client)
+	c.recordSilentReAuth(ctx, logger, ok, err)
 
+	if errors.Is(err, types.ErrSessionNotContinued) {
+		return types.RefreshResult{}, false, fmt.Errorf("%w: %w", ErrClientSessionStateInvalidOrExpired, err)
+	}
+
+	logger.LogAttrs(ctx, slog.LevelDebug, "silent re-authentication", slog.Bool("result", ok))
+
+	return result, ok, nil
+}
+
+// recordSilentReAuth logs and counts the result of a silent re-authentication.
+func (c *Client) recordSilentReAuth(ctx context.Context, logger *slog.Logger, ok bool, err error) {
 	switch {
 	case err != nil:
 		logger.LogAttrs(ctx, slog.LevelWarn, "error refreshing client auth", slog.Any("err", err))
@@ -475,10 +487,6 @@ func (c *Client) silentReAuthentication(
 	default:
 		c.metrics.SilentReAuth(metrics.SilentReAuthFallback)
 	}
-
-	logger.LogAttrs(ctx, slog.LevelDebug, "silent re-authentication", slog.Bool("result", ok))
-
-	return result, ok, nil
 }
 
 func (c *Client) clientEstablished(ctx context.Context, logger *slog.Logger, client connection.Client) {

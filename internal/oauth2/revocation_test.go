@@ -2,6 +2,7 @@ package oauth2_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -213,6 +214,65 @@ func TestClientIDReuse(t *testing.T) {
 			assert.Contains(t, suite.ReadLine(t), "client-pending-auth 1 4 ")
 			suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
 		})
+	}
+}
+
+// reauthMessage is a renegotiation of client 1, with a key ID and a session state.
+const reauthMessage = ">CLIENT:REAUTH,1,%d\r\n>CLIENT:ENV,untrusted_ip=127.0.0.1\r\n>CLIENT:ENV,common_name=test\r\n" +
+	">CLIENT:ENV,session_id=session_id\r\n>CLIENT:ENV,session_state=%s\r\n>CLIENT:ENV,IV_SSO=webauth\r\n>CLIENT:ENV,END"
+
+// TestNewClientWithSameAddress covers a new client that connects from the
+// address and port of a signed-in client that vanished. OpenVPN reports it as a
+// renegotiation of that client, with the same client ID and session ID.
+func TestNewClientWithSameAddress(t *testing.T) {
+	t.Parallel()
+
+	for _, validateUser := range []bool{true, false} {
+		for _, useSessionID := range []bool{true, false} {
+			t.Run(fmt.Sprintf("ValidateUser=%t/UseSessionID=%t", validateUser, useSessionID), func(t *testing.T) {
+				t.Parallel()
+
+				suite := newRevocationSuite(t, validateUser, useSessionID)
+
+				authURL := suite.connect(t, 1, 2, "Initial")
+				status := suite.login(t, authURL, func() {
+					suite.ExpectMessage(t, "client-auth-nt 1 2")
+					suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+				})
+				require.Equal(t, http.StatusOK, status)
+
+				for i, sessionState := range []string{"Initial", "Invalid"} {
+					suite.SendMessagef(t, reauthMessage, 3+i, sessionState)
+					suite.ExpectMessage(t, fmt.Sprintf(`client-deny 1 %d "client session state invalid or expired"`, 3+i))
+					suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
+				}
+
+				// The signed-in client can still continue its session.
+				suite.SendMessagef(t, reauthMessage, 5, "AuthenticatedEmptyUser")
+				suite.ExpectMessage(t, "client-auth-nt 1 5")
+				suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+			})
+		}
+	}
+}
+
+// TestNewClientWithSameAddressWithoutStoredLogin covers the same new client if
+// the login of the earlier client is not stored, for example after a restart of
+// the daemon. A login of the new client would be stored for the earlier one.
+func TestNewClientWithSameAddressWithoutStoredLogin(t *testing.T) {
+	t.Parallel()
+
+	for _, useSessionID := range []bool{true, false} {
+		for _, sessionState := range []string{"Initial", "Invalid"} {
+			t.Run(fmt.Sprintf("UseSessionID=%t/%s", useSessionID, sessionState), func(t *testing.T) {
+				t.Parallel()
+
+				suite := newRevocationSuite(t, true, useSessionID)
+
+				suite.SendMessagef(t, reauthMessage, 3, sessionState)
+				suite.ExpectMessage(t, `client-deny 1 3 "client session state invalid or expired"`)
+			})
+		}
 	}
 }
 
