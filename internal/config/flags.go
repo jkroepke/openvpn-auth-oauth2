@@ -143,7 +143,8 @@ func (c *Config) flagSetOpenVPN(flagSet *flag.FlagSet) {
 		&c.OpenVPN.AuthPendingTimeout,
 		"openvpn.auth-pending-timeout",
 		c.OpenVPN.AuthPendingTimeout,
-		"How long OpenVPN server wait until user is authenticated",
+		"How long OpenVPN server wait until user is authenticated. "+
+			"OpenVPN limits this time to its hand-window or half of its reneg-sec, whichever is longer.",
 	)
 	flagSet.TextVar(
 		&c.OpenVPN.ClientDeny,

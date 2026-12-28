@@ -45,6 +45,12 @@ transmits CAEP `session-revoked` events. Otherwise, keep `reneg-sec` short and
 `oauth2.refresh.validate-user` enabled, so revoked users are noticed at the next
 renegotiation.
 
+Don't set `reneg-sec` on the server to less than twice
+`openvpn.auth-pending-timeout`, which is 6 minutes by default. OpenVPN limits the
+time for a sign-in to `hand-window` (60 seconds by default) or half of
+`reneg-sec`, whichever is longer. If a user takes more time, the browser shows a
+successful sign-in, but OpenVPN has already rejected the client.
+
 ## Potential Risks Caused by State Reuse
 
 There is a potential risk that an attacker could forge state parameters and hijack an OpenVPN session through phishing attacks. To do this, the attacker would need to know both the state encryption key, and the OpenVPN session ID. While the encryption key is a static value, the session ID is a randomly generated incrementing number that changes with each new session.
