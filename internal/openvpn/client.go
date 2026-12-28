@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/deny"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/metrics"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/oauth2/types"
@@ -138,7 +139,12 @@ func (c *Client) handleClientAuthentication(ctx context.Context, logger *slog.Lo
 		return
 	}
 
-	// Start the authentication process for the client.
+	c.startInteractiveAuth(ctx, logger, client)
+}
+
+// startInteractiveAuth starts the sign-in in the browser and denies the client
+// if that fails.
+func (c *Client) startInteractiveAuth(ctx context.Context, logger *slog.Logger, client connection.Client) {
 	if err := c.startClientAuth(ctx, logger, client); err != nil {
 		// Deny the client if an error occurred during the authentication process.
 		logger.LogAttrs(
@@ -186,6 +192,16 @@ func (c *Client) acceptSilentlyReAuthenticatedClient(
 		if err != nil {
 			logger.LogAttrs(ctx, deny.InvalidClientConfig.LogLevel(), "failed to resolve client config", slog.Any("err", err))
 			c.DenyClient(ctx, logger, stateClientIdentifier(client), deny.InvalidClientConfig)
+
+			return
+		}
+
+		// The login had one profile, so none was stored, but there are more now.
+		if c.conf.OpenVPN.ClientConfig.Enabled &&
+			c.conf.OpenVPN.ClientConfig.Strategy == config.OpenVPNConfigStrategyUserSelector &&
+			len(clientConfigNames) > 1 {
+			logger.LogAttrs(ctx, slog.LevelInfo, "client has to select a profile; interactive authentication is required")
+			c.startInteractiveAuth(ctx, logger, client)
 
 			return
 		}

@@ -148,7 +148,7 @@ func TestSilentAuthenticationEnforcesUniqueUser(t *testing.T) {
 
 			suite := testsuite.New(&conf)
 			errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
-			suite.GetOpenVPNClient().SetOAuth2Client(&storedProfileOAuth2Client{})
+			suite.GetOpenVPNClient().SetOAuth2Client(&storedProfileOAuth2Client{storedProfiles: []string{"selected"}})
 			suite.ExpectVersionAndReleaseHold(t)
 
 			suite.SendMessagef(
@@ -211,7 +211,7 @@ func TestSilentReAuthenticationUsesStoredSelectedProfile(t *testing.T) {
 
 	suite := testsuite.New(&conf)
 	errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
-	oauth2Client := &storedProfileOAuth2Client{}
+	oauth2Client := &storedProfileOAuth2Client{storedProfiles: []string{"selected"}}
 	suite.GetOpenVPNClient().SetOAuth2Client(oauth2Client)
 	suite.ExpectVersionAndReleaseHold(t)
 
@@ -238,6 +238,61 @@ func TestSilentReAuthenticationUsesStoredSelectedProfile(t *testing.T) {
 		assert.Equal(collect, uint64(1), registered[0].client.CID)
 		assert.Equal(collect, "session_id", registered[0].client.SessionID)
 	}, time.Second, 10*time.Millisecond)
+
+	require.NoError(t, suite.GetManagementInterfaceConn().Close())
+
+	select {
+	case err := <-errOpenVPNClientCh:
+		if err != nil {
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF, suite.Logs())
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+	}
+}
+
+func TestSilentReAuthenticationAsksForProfileIfNoneIsStored(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := config.Defaults
+	conf.OAuth2.Refresh.Enabled = true
+	conf.OAuth2.Refresh.ValidateUser = true
+	conf.OpenVPN.AuthTokenUser = false
+	conf.OpenVPN.ClientConfig.Enabled = true
+	conf.OpenVPN.ClientConfig.Strategy = config.OpenVPNConfigStrategyUserSelector
+	conf.OpenVPN.ClientConfig.Path = configtypes.FS{
+		FS: fstest.MapFS{
+			"first.conf": {
+				Data: []byte("push \"route 10.1.0.0 255.255.0.0\"\n"),
+			},
+			"selected.conf": {
+				Data: []byte("push \"route 10.2.0.0 255.255.0.0\"\n"),
+			},
+		},
+	}
+
+	suite := testsuite.New(&conf)
+	errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
+	oauth2Client := &storedProfileOAuth2Client{}
+	suite.GetOpenVPNClient().SetOAuth2Client(oauth2Client)
+	suite.ExpectVersionAndReleaseHold(t)
+
+	suite.SendMessagef(
+		t,
+		">CLIENT:REAUTH,1,3\r\n>CLIENT:ENV,untrusted_ip=127.0.0.1\r\n>CLIENT:ENV,common_name=test\r\n"+
+			">CLIENT:ENV,session_id=session_id\r\n>CLIENT:ENV,session_state=AuthenticatedEmptyUser\r\n"+
+			">CLIENT:ENV,IV_SSO=webauth\r\n>CLIENT:ENV,END",
+	)
+
+	line, err := readOpenVPNManagementLine(t, suite, time.Second)
+	require.NoError(t, err)
+	require.Contains(t, line, `client-pending-auth 1 3 "WEB_AUTH::`)
+	suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
+	require.EqualValues(t, 1, oauth2Client.resolveCalls.Load())
+	require.Empty(t, oauth2Client.registeredClients())
 
 	require.NoError(t, suite.GetManagementInterfaceConn().Close())
 
@@ -327,9 +382,10 @@ type registeredClient struct {
 }
 
 type storedProfileOAuth2Client struct {
-	registered   []registeredClient
-	mu           sync.Mutex
-	resolveCalls atomic.Int32
+	registered     []registeredClient
+	storedProfiles []string
+	mu             sync.Mutex
+	resolveCalls   atomic.Int32
 }
 
 func storedProfileIdentity() sessionregistry.Identity {
@@ -345,7 +401,7 @@ func (c *storedProfileOAuth2Client) RefreshClientAuth(
 		Tokens:            &idtoken.IDToken{IDTokenClaims: &idtoken.Claims{Claims: map[string]any{}}},
 		Identity:          storedProfileIdentity(),
 		User:              oauth2types.UserInfo{Username: "alice"},
-		ClientConfigNames: []string{"selected"},
+		ClientConfigNames: c.storedProfiles,
 	}, true, nil
 }
 
@@ -373,7 +429,7 @@ func (c *storedProfileOAuth2Client) ClientDisconnect(context.Context, *slog.Logg
 }
 
 func (c *storedProfileOAuth2Client) EncryptState(state.State) (state.EncryptedState, error) {
-	return "", nil
+	return "c3RhdGU", nil // any valid raw URL-base64 text
 }
 
 func (c *storedProfileOAuth2Client) registeredClients() []registeredClient {
