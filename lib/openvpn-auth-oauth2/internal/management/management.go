@@ -43,6 +43,10 @@ const (
 // InitialResponseTimeout. The response channel stays registered.
 var ErrNoInitialResponse = errors.New("no answer from openvpn-auth-oauth2 yet")
 
+// ErrSuperseded reports that the client started another authentication, so the
+// answer to this one no longer matters.
+var ErrSuperseded = errors.New("client started another authentication")
+
 // ErrResponseTimeout reports that the daemon did not answer in time.
 var ErrResponseTimeout = errors.New("timeout waiting for client response")
 
@@ -50,11 +54,17 @@ type Server struct {
 	listenSocket net.Listener
 	connection   net.Conn
 	logger       *slog.Logger
-	respChs      map[uint64]chan *Response
+	pollers      map[uint64]poller
 	password     string
 	connected    atomic.Int64
 	respChMu     sync.Mutex
 	connectionMu sync.Mutex
+}
+
+// poller waits for the answer to the authentication keyID of a client.
+type poller struct {
+	respCh chan *Response
+	keyID  uint64
 }
 
 type Response struct {
@@ -62,6 +72,7 @@ type Response struct {
 	Message      string
 	Timeout      string
 	ClientConfig string
+	KeyID        uint64
 	ClientAuth   ClientAuth
 	ClientID     uint32
 }
@@ -99,29 +110,29 @@ func NewServer(logger *slog.Logger, password string) *Server {
 	return &Server{
 		logger:   logger,
 		password: password,
-		respChs:  make(map[uint64]chan *Response, 1),
+		pollers:  make(map[uint64]poller, 1),
 	}
 }
 
-func (s *Server) RegisterPendingPoller(clientID uint64) (chan *Response, error) {
-	return s.registerResponseChannel(clientID)
+func (s *Server) RegisterPendingPoller(clientID, keyID uint64) (chan *Response, error) {
+	return s.registerResponseChannel(clientID, keyID)
 }
 
-func (s *Server) WaitPendingPoller(ctx context.Context, clientID uint64, timeout time.Duration, respCh <-chan *Response) (*Response, error) {
-	return s.waitForResponse(ctx, clientID, timeout, respCh)
+func (s *Server) WaitPendingPoller(ctx context.Context, clientID, keyID uint64, timeout time.Duration, respCh <-chan *Response) (*Response, error) {
+	return s.waitForResponse(ctx, clientID, keyID, timeout, respCh)
 }
 
-func (s *Server) CancelPendingPoller(clientID uint64) {
-	s.unregisterResponseChannel(clientID)
+func (s *Server) CancelPendingPoller(clientID, keyID uint64) {
+	s.unregisterResponseChannel(clientID, keyID)
 }
 
-// ClientAuth sends the CONNECT message of client clientID to the daemon and
+// ClientAuth sends the CONNECT or REAUTH message of client clientID and key keyID to the daemon and
 // waits up to InitialResponseTimeout for its answer. Without an answer in time,
 // it returns ErrNoInitialResponse and the channel that will receive the answer;
 // the caller must then wait on it with WaitPendingPoller or cancel it with
 // CancelPendingPoller.
-func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string) (*Response, <-chan *Response, error) {
-	respCh, err := s.registerResponseChannel(clientID)
+func (s *Server) ClientAuth(ctx context.Context, clientID, keyID uint64, message string) (*Response, <-chan *Response, error) {
+	respCh, err := s.registerResponseChannel(clientID, keyID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -130,7 +141,7 @@ func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string
 
 	if s.connection == nil {
 		s.connectionMu.Unlock()
-		s.unregisterResponseChannel(clientID)
+		s.unregisterResponseChannel(clientID, keyID)
 
 		return nil, nil, errors.New("no client connected")
 	}
@@ -138,7 +149,7 @@ func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string
 	s.connectionMu.Unlock()
 
 	if err := s.writeToClient(message); err != nil {
-		s.unregisterResponseChannel(clientID)
+		s.unregisterResponseChannel(clientID, keyID)
 
 		return nil, nil, err
 	}
@@ -148,12 +159,16 @@ func (s *Server) ClientAuth(ctx context.Context, clientID uint64, message string
 
 	select {
 	case <-ctx.Done():
-		s.unregisterResponseChannel(clientID)
+		s.unregisterResponseChannel(clientID, keyID)
 
 		return nil, nil, ctx.Err() //nolint:wrapcheck
 	case <-timer.C:
 		return nil, respCh, ErrNoInitialResponse
-	case resp := <-respCh:
+	case resp, ok := <-respCh:
+		if !ok {
+			return nil, nil, ErrSuperseded
+		}
+
 		return resp, nil, nil
 	}
 }
@@ -280,40 +295,74 @@ func (s *Server) Close() {
 	}
 }
 
-func (s *Server) registerResponseChannel(clientID uint64) (chan *Response, error) {
+// registerResponseChannel registers the channel for the answer to the
+// authentication keyID of client clientID. A client keeps its ID when it
+// renegotiates; a poller for an earlier key of the client is superseded.
+func (s *Server) registerResponseChannel(clientID, keyID uint64) (chan *Response, error) {
 	s.respChMu.Lock()
 	defer s.respChMu.Unlock()
 
-	if _, exists := s.respChs[clientID]; exists {
-		return nil, fmt.Errorf("poller for client ID %d already exists", clientID)
+	if previous, exists := s.pollers[clientID]; exists {
+		if previous.keyID == keyID {
+			return nil, fmt.Errorf("poller for client ID %d and key ID %d already exists", clientID, keyID)
+		}
+
+		// Senders remove the poller from the map under the same lock before
+		// they send, so nobody sends on this channel any more.
+		close(previous.respCh)
 	}
 
 	respCh := make(chan *Response, 1)
-	s.respChs[clientID] = respCh
+	s.pollers[clientID] = poller{respCh: respCh, keyID: keyID}
 
 	return respCh, nil
 }
 
-func (s *Server) unregisterResponseChannel(clientID uint64) {
+func (s *Server) unregisterResponseChannel(clientID, keyID uint64) {
 	s.respChMu.Lock()
-	delete(s.respChs, clientID)
-	s.respChMu.Unlock()
+	defer s.respChMu.Unlock()
+
+	if current, exists := s.pollers[clientID]; exists && current.keyID == keyID {
+		delete(s.pollers, clientID)
+	}
 }
 
-func (s *Server) waitForResponse(ctx context.Context, clientID uint64, timeout time.Duration, respCh <-chan *Response) (*Response, error) {
+// takeResponseChannel removes and returns the channel that waits for the answer
+// to the authentication keyID of client clientID.
+func (s *Server) takeResponseChannel(clientID, keyID uint64) (chan<- *Response, bool) {
+	s.respChMu.Lock()
+	defer s.respChMu.Unlock()
+
+	current, exists := s.pollers[clientID]
+	if !exists || current.keyID != keyID {
+		return nil, false
+	}
+
+	delete(s.pollers, clientID)
+
+	return current.respCh, true
+}
+
+func (s *Server) waitForResponse(
+	ctx context.Context, clientID, keyID uint64, timeout time.Duration, respCh <-chan *Response,
+) (*Response, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
 	select {
 	case <-ctx.Done():
-		s.unregisterResponseChannel(clientID)
+		s.unregisterResponseChannel(clientID, keyID)
 
 		return nil, ctx.Err() //nolint:wrapcheck
 	case <-timer.C:
-		s.unregisterResponseChannel(clientID)
+		s.unregisterResponseChannel(clientID, keyID)
 
 		return nil, ErrResponseTimeout
-	case resp := <-respCh:
+	case resp, ok := <-respCh:
+		if !ok {
+			return nil, ErrSuperseded
+		}
+
 		return resp, nil
 	}
 }
@@ -449,14 +498,10 @@ func (s *Server) handleClientResponse(ctx context.Context, line, command string)
 		return
 	}
 
-	s.respChMu.Lock()
-	respCh, exists := s.respChs[uint64(resp.ClientID)]
-	delete(s.respChs, uint64(resp.ClientID))
-	s.respChMu.Unlock()
-
+	respCh, exists := s.takeResponseChannel(uint64(resp.ClientID), resp.KeyID)
 	if !exists {
 		if parseErr == nil {
-			parseErr = fmt.Errorf("no response poller for client ID %d", resp.ClientID)
+			parseErr = fmt.Errorf("no response poller for client ID %d and key ID %d", resp.ClientID, resp.KeyID)
 			s.logger.ErrorContext(ctx, "unable to handle client response", slog.Any("err", parseErr))
 		}
 
@@ -496,20 +541,44 @@ func (s *Server) handleManagementClientAuth(_ context.Context, conn net.Conn, sc
 	return nil
 }
 
-func (s *Server) parseResponse(response string) (*Response, error) {
-	cmd, rest, _ := strings.Cut(response, " ")
-	clientIDStr, message, _ := strings.Cut(rest, " ")
+// parseResponseIDs parses "<cid> <kid>[ ...]". The returned message starts with
+// the key ID.
+func parseResponseIDs(text string) (uint32, uint64, string, error) {
+	clientIDStr, message, _ := strings.Cut(text, " ")
 
 	clientID, err := strconv.ParseUint(clientIDStr, 10, 32)
 	if err != nil {
-		return nil, fmt.Errorf("invalid client ID: %w", err)
+		return 0, 0, "", fmt.Errorf("invalid client ID: %w", err)
+	}
+
+	// The key ID ends at a space or, in a multi-line client-auth, at the line end.
+	keyIDStr := message
+	if end := strings.IndexAny(message, " \r\n"); end >= 0 {
+		keyIDStr = message[:end]
+	}
+
+	keyID, err := strconv.ParseUint(keyIDStr, 10, 64)
+	if err != nil {
+		return 0, 0, "", fmt.Errorf("invalid key ID: %w", err)
+	}
+
+	return uint32(clientID), keyID, message, nil
+}
+
+func (s *Server) parseResponse(response string) (*Response, error) {
+	cmd, rest, _ := strings.Cut(response, " ")
+
+	clientID, keyID, message, err := parseResponseIDs(rest)
+	if err != nil {
+		return nil, err
 	}
 
 	switch cmd {
 	case "client-auth-nt":
 		// client-auth-nt 0 1
 		return &Response{
-			ClientID:   uint32(clientID),
+			ClientID:   clientID,
+			KeyID:      keyID,
 			ClientAuth: ClientAuthAccept,
 		}, nil
 	case "client-auth":
@@ -519,7 +588,8 @@ func (s *Server) parseResponse(response string) (*Response, error) {
 		clientConfig := strings.Split(response, newline)
 
 		return &Response{
-			ClientID:     uint32(clientID),
+			ClientID:     clientID,
+			KeyID:        keyID,
 			ClientAuth:   ClientAuthAccept,
 			ClientConfig: strings.Join(clientConfig[1:len(clientConfig)-1], newline),
 		}, nil
@@ -535,7 +605,8 @@ func (s *Server) parseResponse(response string) (*Response, error) {
 		}
 
 		return &Response{
-			ClientID:   uint32(clientID),
+			ClientID:   clientID,
+			KeyID:      keyID,
 			ClientAuth: ClientAuthDeny,
 			Message:    denyReason,
 		}, nil
@@ -544,21 +615,24 @@ func (s *Server) parseResponse(response string) (*Response, error) {
 		parts := strings.SplitN(message, " ", 3)
 		if len(parts) != 3 {
 			return &Response{
-				ClientID:   uint32(clientID),
+				ClientID:   clientID,
+				KeyID:      keyID,
 				ClientAuth: ClientAuthDeny,
 				Message:    "internal error",
 			}, fmt.Errorf("invalid client-pending-auth message: %s", message)
 		}
 
 		return &Response{
-			ClientID:   uint32(clientID),
+			ClientID:   clientID,
+			KeyID:      keyID,
 			ClientAuth: ClientAuthPending,
 			Message:    strings.Trim(parts[1], `"`),
 			Timeout:    parts[2],
 		}, nil
 	default:
 		return &Response{
-			ClientID:   uint32(clientID),
+			ClientID:   clientID,
+			KeyID:      keyID,
 			ClientAuth: ClientAuthDeny,
 			Message:    "internal error",
 		}, fmt.Errorf("unknown response command: %s", cmd)

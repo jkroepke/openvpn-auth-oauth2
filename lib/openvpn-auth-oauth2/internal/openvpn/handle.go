@@ -103,10 +103,11 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 		return c.OpenVPNPluginFuncError
 	}
 
-	currentClientID := clientIDCounter.Add(1)
+	currentClientID, currentKeyID, reauth := perClientContext.startAuthentication()
 
 	logger := p.logger.With(
 		slog.Uint64("client_id", currentClientID),
+		slog.Uint64("key_id", currentKeyID),
 		slog.String("session_id", sessionID),
 		slog.String("client_ip", fmt.Sprintf("%s:%s", envArray["untrusted_ip"], envArray["untrusted_port"])),
 	)
@@ -121,20 +122,23 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 		return c.OpenVPNPluginFuncError
 	}
 
+	openVPNClient.KeyID = currentKeyID
+
+	message := openVPNClient.GetConnectMessage()
+	if reauth {
+		message = openVPNClient.GetReauthMessage()
+	}
+
 	logger.DebugContext(p.ctx, "env", slog.Any("env", redactedEnvList(envArray)))
 
-	resp, lateRespCh, err := p.managementClient.ClientAuth(p.ctx, currentClientID, openVPNClient.GetConnectMessage())
+	resp, lateRespCh, err := p.managementClient.ClientAuth(p.ctx, currentClientID, currentKeyID, message)
 	if errors.Is(err, management.ErrNoInitialResponse) {
-		perClientContext.mu.Lock()
-		perClientContext.clientID = currentClientID
-		perClientContext.mu.Unlock()
-
 		// Do not hold OpenVPN's only thread any longer. Deferred auth without
 		// an auth_pending_file is plain deferred auth: OpenVPN waits for the
 		// auth_control_file, which the poller writes.
 		logger.InfoContext(p.ctx, "no answer yet, deferring authentication")
 
-		go p.awaitDeferredDecision(logger, openVPNClient, perClientContext, currentClientID, management.LateResponseTimeout, lateRespCh, true)
+		go p.awaitDeferredDecision(logger, openVPNClient, perClientContext, management.LateResponseTimeout, lateRespCh, true)
 
 		return c.OpenVPNPluginFuncDeferred
 	}
@@ -148,15 +152,12 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 		return c.OpenVPNPluginFuncError
 	}
 
-	perClientContext.mu.Lock()
-	perClientContext.clientID = currentClientID
-	perClientContext.mu.Unlock()
-
 	logger.InfoContext(p.ctx, "client auth response: "+resp.ClientAuth.String())
 
 	switch resp.ClientAuth {
 	case management.ClientAuthAccept:
 		perClientContext.setClientConfig(resp.ClientConfig)
+		perClientContext.markAccepted()
 		resp.Acknowledge(nil)
 
 		logger.InfoContext(p.ctx, "authentication accepted")
@@ -170,7 +171,7 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 	case management.ClientAuthPending:
 		pendingTimeout := parsePendingPollerTimeout(resp.Timeout)
 
-		pendingRespCh, err := p.managementClient.RegisterPendingPoller(currentClientID)
+		pendingRespCh, err := p.managementClient.RegisterPendingPoller(currentClientID, currentKeyID)
 		if err != nil {
 			resp.Acknowledge(err)
 			logger.ErrorContext(
@@ -183,7 +184,7 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 
 		// Write "2" to auth control file to indicate deferred auth
 		if err := openVPNClient.WriteAuthPending(resp); err != nil {
-			p.managementClient.CancelPendingPoller(currentClientID)
+			p.managementClient.CancelPendingPoller(currentClientID, currentKeyID)
 			resp.Acknowledge(err)
 			logger.ErrorContext(
 				p.ctx, "write to auth file",
@@ -197,7 +198,7 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 
 		// The goroutine waits for the final auth decision from openvpn-auth-oauth2
 		// and writes the result to the auth control file.
-		go p.awaitDeferredDecision(logger, openVPNClient, perClientContext, currentClientID, pendingTimeout, pendingRespCh, false)
+		go p.awaitDeferredDecision(logger, openVPNClient, perClientContext, pendingTimeout, pendingRespCh, false)
 
 		resp.Acknowledge(nil)
 
@@ -225,9 +226,15 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 // create a file, so a late answer cannot land in a later authentication.
 func (p *PluginHandle) awaitDeferredDecision(
 	logger *slog.Logger, openVPNClient *client.Client, perClientContext *ClientContext,
-	clientID uint64, timeout time.Duration, respCh <-chan *management.Response, late bool,
+	timeout time.Duration, respCh <-chan *management.Response, late bool,
 ) {
-	resp, err := p.managementClient.WaitPendingPoller(p.ctx, clientID, timeout, respCh)
+	resp, err := p.managementClient.WaitPendingPoller(p.ctx, openVPNClient.ClientID, openVPNClient.KeyID, timeout, respCh)
+	if errors.Is(err, management.ErrSuperseded) {
+		logger.InfoContext(p.ctx, "client started another authentication, stop waiting for this one")
+
+		return
+	}
+
 	if err != nil {
 		p.handleDeferredWaitError(logger, openVPNClient, err, late)
 
@@ -251,6 +258,9 @@ func (p *PluginHandle) awaitDeferredDecision(
 			return
 		}
 
+		// OpenVPN never learns about a failed write, so only now is the next
+		// authentication of the client a renegotiation.
+		perClientContext.markAccepted()
 		resp.Acknowledge(nil)
 		logger.InfoContext(p.ctx, "authentication accepted")
 	case management.ClientAuthDeny:
@@ -307,9 +317,32 @@ func (p *PluginHandle) writeAuthControl(logger *slog.Logger, openVPNClient *clie
 	}
 }
 
+// startAuthentication returns the client ID and the key ID of a new
+// authentication, and whether the client was accepted before. Like OpenVPN, it
+// keeps the client ID when the client renegotiates, because the daemon finds the
+// refresh token by it.
+func (ctx *ClientContext) startAuthentication() (uint64, uint64, bool) {
+	ctx.mu.Lock()
+	defer ctx.mu.Unlock()
+
+	if ctx.clientID == 0 {
+		ctx.clientID = clientIDCounter.Add(1)
+	} else {
+		ctx.keyID++
+	}
+
+	return ctx.clientID, ctx.keyID, ctx.accepted
+}
+
 func (ctx *ClientContext) setClientConfig(clientConfig string) {
 	ctx.mu.Lock()
 	ctx.clientConfig = clientConfig
+	ctx.mu.Unlock()
+}
+
+func (ctx *ClientContext) markAccepted() {
+	ctx.mu.Lock()
+	ctx.accepted = true
 	ctx.mu.Unlock()
 }
 

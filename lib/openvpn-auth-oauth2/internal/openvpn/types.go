@@ -20,6 +20,12 @@ type PluginHandle struct {
 
 type ClientContext struct {
 	clientConfig string
-	clientID     uint64
-	mu           sync.Mutex
+	// clientID stays the same for all renegotiations of the client. It is 0
+	// before the first authentication.
+	clientID uint64
+	// keyID is the number of the current authentication, starting at 0.
+	keyID uint64
+	// accepted is true once an authentication of the client succeeded.
+	accepted bool
+	mu       sync.Mutex
 }

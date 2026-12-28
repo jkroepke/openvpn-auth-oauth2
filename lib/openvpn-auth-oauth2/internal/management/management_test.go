@@ -294,7 +294,7 @@ func TestServer_Listen_PasswordPromptDoesNotPublishConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "ENTER PASSWORD:", resp)
 
-	_, _, err = managementServer.ClientAuth(t.Context(), 1, ">CLIENT:CONNECT,1,1\r\n>CLIENT:ENV,END")
+	_, _, err = managementServer.ClientAuth(t.Context(), 1, 1, ">CLIENT:CONNECT,1,1\r\n>CLIENT:ENV,END")
 	require.EqualError(t, err, "no client connected")
 
 	require.NoError(t, client.SetReadDeadline(time.Now().Add(50*time.Millisecond)))
@@ -451,11 +451,11 @@ func TestServer_PendingPoller(t *testing.T) {
 				require.NoError(t, err)
 
 				ctx := t.Context()
-				pendingRespCh, err := managementServer.RegisterPendingPoller(clientID)
+				pendingRespCh, err := managementServer.RegisterPendingPoller(clientID, 0)
 				require.NoError(t, err)
 
 				go func() {
-					response, err := managementServer.WaitPendingPoller(ctx, clientID, time.Second*5, pendingRespCh)
+					response, err := managementServer.WaitPendingPoller(ctx, clientID, 0, time.Second*5, pendingRespCh)
 
 					errCh <- err
 
@@ -524,19 +524,19 @@ func TestServer_PendingPoller_Twice(t *testing.T) {
 
 	t.Cleanup(managementServer.Close)
 
-	pendingRespCh, err := managementServer.RegisterPendingPoller(0)
+	pendingRespCh, err := managementServer.RegisterPendingPoller(0, 0)
 	require.NoError(t, err)
 
 	ctx := t.Context()
 	errCh := make(chan error, 1)
 
 	go func() {
-		_, err := managementServer.WaitPendingPoller(ctx, 0, time.Millisecond*10, pendingRespCh)
+		_, err := managementServer.WaitPendingPoller(ctx, 0, 0, time.Millisecond*10, pendingRespCh)
 		errCh <- err
 	}()
 
-	_, err = managementServer.RegisterPendingPoller(0)
-	require.EqualError(t, err, "poller for client ID 0 already exists")
+	_, err = managementServer.RegisterPendingPoller(0, 0)
+	require.EqualError(t, err, "poller for client ID 0 and key ID 0 already exists")
 
 	require.EqualError(t, <-errCh, "timeout waiting for client response")
 }
@@ -546,13 +546,13 @@ func TestServer_CancelPendingPollerAllowsClientIDReuse(t *testing.T) {
 
 	managementServer := management.NewServer(slog.New(slog.DiscardHandler), "")
 
-	pendingRespCh, err := managementServer.RegisterPendingPoller(7)
+	pendingRespCh, err := managementServer.RegisterPendingPoller(7, 0)
 	require.NoError(t, err)
 	require.NotNil(t, pendingRespCh)
 
-	managementServer.CancelPendingPoller(7)
+	managementServer.CancelPendingPoller(7, 0)
 
-	pendingRespCh, err = managementServer.RegisterPendingPoller(7)
+	pendingRespCh, err = managementServer.RegisterPendingPoller(7, 0)
 	require.NoError(t, err)
 	require.NotNil(t, pendingRespCh)
 }
@@ -630,12 +630,12 @@ func TestServer_ReconnectDuringPendingAuth(t *testing.T) {
 
 	ctx := t.Context()
 	errCh := make(chan error, 1)
-	pendingRespCh, err := managementServer.RegisterPendingPoller(99)
+	pendingRespCh, err := managementServer.RegisterPendingPoller(99, 0)
 	require.NoError(t, err)
 
 	// Register a pending poller that will wait for a response
 	go func() {
-		response, err := managementServer.WaitPendingPoller(ctx, 99, time.Second*3, pendingRespCh)
+		response, err := managementServer.WaitPendingPoller(ctx, 99, 0, time.Second*3, pendingRespCh)
 		if err == nil {
 			response.Acknowledge(nil)
 		}
@@ -758,11 +758,11 @@ func TestServer_ContextCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	errCh := make(chan error, 1)
-	pendingRespCh, err := managementServer.RegisterPendingPoller(42)
+	pendingRespCh, err := managementServer.RegisterPendingPoller(42, 0)
 	require.NoError(t, err)
 
 	go func() {
-		_, err := managementServer.WaitPendingPoller(ctx, 42, time.Minute, pendingRespCh)
+		_, err := managementServer.WaitPendingPoller(ctx, 42, 0, time.Minute, pendingRespCh)
 		errCh <- err
 	}()
 

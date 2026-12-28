@@ -324,13 +324,21 @@ Server: SUCCESS: password is correct
 
 Format sent by plugin:
 ```
->CLIENT:CONNECT,<client_id>
+>CLIENT:CONNECT,<client_id>,<key_id>
 >CLIENT:ENV,username=alice
 >CLIENT:ENV,password=secret123
 >CLIENT:ENV,common_name=alice-laptop
 >CLIENT:ENV,untrusted_ip=192.168.1.100
 >CLIENT:ENV,END
 ```
+
+Like OpenVPN, the plugin keeps the client ID for the whole connection and
+counts the key ID up with every renegotiation. The daemon finds a refresh token
+by the client ID unless `oauth2.refresh.use-session-id` is set, so a new ID would
+force a browser login at every `reneg-sec`. Once the client was accepted, the
+plugin sends `>CLIENT:REAUTH` instead of `>CLIENT:CONNECT`. A new authentication
+supersedes a pending one of the same client, and an answer with another key ID
+is refused.
 
 #### Response Commands (openvpn-auth-oauth2 → Plugin)
 
@@ -404,6 +412,8 @@ type PluginHandle struct {
 type ClientContext struct {
     clientConfig string
     clientID     uint64
+    keyID        uint64
+    accepted     bool
     mu           sync.Mutex
 }
 ```
