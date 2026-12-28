@@ -200,7 +200,9 @@ func (c *Client) handlePassThroughClientCommands(ctx context.Context, conn net.C
 		logger.LogAttrs(ctx, slog.LevelDebug, "received command", slog.String("command", commandName))
 
 		switch {
-		case line == "hold":
+		case line == "hold", commandName == "hold" && len(params) > 1 && params[1] == "release":
+			// openvpn-auth-oauth2 releases every hold itself. It does not match the
+			// response of "hold release" to a command, so waiting for it would time out.
 			c.writeToPassThroughClient("SUCCESS: hold release succeeded")
 
 			continue
