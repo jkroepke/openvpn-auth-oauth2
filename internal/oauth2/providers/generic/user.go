@@ -111,6 +111,7 @@ func logMissingIDToken(ctx context.Context, logger *slog.Logger, idTokenReturned
 }
 
 // extractStringSliceClaim reads a string-list claim from the ID token.
+// A single string counts as a list with one element.
 func (p Provider) extractStringSliceClaim(
 	ctx context.Context,
 	logger *slog.Logger,
@@ -132,6 +133,8 @@ func (p Provider) extractStringSliceClaim(
 	}
 
 	switch values := claim.(type) {
+	case string:
+		return types.SingleValueList(values), nil
 	case []string:
 		return values, nil
 	case []any:
