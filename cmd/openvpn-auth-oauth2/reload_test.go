@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -9,11 +10,13 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/daemon"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testlogger"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testsuite"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/utils"
@@ -33,6 +36,19 @@ func TestReload(t *testing.T) {
 
 	conf := config.Config{}
 	resourceServer, _, clientCredentials := testsuite.New(&conf).SetupOIDCServer(t, httpListener, nil)
+
+	var providerDown atomic.Bool
+
+	providerHandler := resourceServer.Config.Handler
+	resourceServer.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if providerDown.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+
+			return
+		}
+
+		providerHandler.ServeHTTP(w, r)
+	})
 
 	buf := testlogger.NewSyncBuffer()
 
@@ -196,6 +212,16 @@ func TestReload(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, buf.String())
 
 	sendSignal(syscall.SIGHUP)
+
+	// A provider that can't be reached must not stop the running daemon.
+	providerDown.Store(true)
+	sendSignal(SIGUSR1)
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(buf.String(), "configuration reload failed, keeping current configuration")
+	}, 5*time.Second, 10*time.Millisecond, buf.String())
+
+	providerDown.Store(false)
 	sendSignal(SIGUSR1)
 
 	// An unexpected restart failure must report the daemon logs, not hang in Accept.
@@ -284,6 +310,43 @@ func TestReload(t *testing.T) {
 
 	// Stop the daemon before the cleanups close the management connection.
 	stopDaemon()
+}
+
+// TestReloadKeepsQueuedSignal checks that a signal that arrives while the next
+// daemon is being prepared is left for that daemon.
+func TestReloadKeepsQueuedSignal(t *testing.T) {
+	t.Parallel()
+
+	for _, sig := range []os.Signal{syscall.SIGTERM, SIGUSR1} {
+		t.Run(sig.String(), func(t *testing.T) {
+			t.Parallel()
+
+			// The order in which select picks ready channels is random.
+			for range 20 {
+				termCh := make(chan os.Signal, 1)
+				termCh <- SIGUSR1
+
+				appRuntime := &daemon.Runtime{}
+				appRuntime.Start(t.Context())
+
+				prepared := &preparedDaemon{}
+
+				returnCode, next := handleSignalsAndShutdown(
+					t.Context(), termCh, slog.New(slog.DiscardHandler), appRuntime,
+					func() (*preparedDaemon, error) {
+						termCh <- sig
+
+						return prepared, nil
+					},
+				)
+
+				require.Equal(t, ReturnCodeReload, returnCode)
+				require.Same(t, prepared, next)
+				require.Len(t, termCh, 1)
+				require.Equal(t, sig, <-termCh)
+			}
+		})
+	}
 }
 
 func TestReloadKeepsRunningOnInvalidConfig(t *testing.T) {

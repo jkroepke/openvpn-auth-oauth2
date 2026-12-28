@@ -41,7 +41,8 @@ const (
 var ErrReload = errors.New("reload")
 
 func main() {
-	termCh := make(chan os.Signal, 1)
+	// Signals that arrive while a reload is being prepared wait here. A full channel drops them.
+	termCh := make(chan os.Signal, 8)
 	signal.Notify(termCh, os.Interrupt, syscall.SIGHUP, syscall.SIGTERM, SIGUSR1)
 
 	os.Exit(runLoop(os.Args, os.Stdout, termCh)) //nolint:forbidigo // entry point
@@ -53,8 +54,24 @@ type loadedConfig struct {
 	logger *slog.Logger
 }
 
-// configLoader parses and validates the configuration again for a reload.
-type configLoader func() (loadedConfig, error)
+// preparedDaemon is a daemon that is ready to start. Its token storage doesn't
+// use the shared data yet, because the running daemon still does.
+type preparedDaemon struct {
+	loadedConfig
+
+	tokenStorage tokenstorage.Storage
+	runtime      *daemon.Runtime
+}
+
+// close releases the token storage of the daemon.
+func (d *preparedDaemon) close(ctx context.Context) {
+	if err := d.tokenStorage.Close(); err != nil {
+		d.logger.LogAttrs(ctx, slog.LevelError, "error closing token storage", slog.Any("err", err))
+	}
+}
+
+// daemonLoader loads the configuration again and prepares the next daemon for a reload.
+type daemonLoader func() (*preparedDaemon, error)
 
 // runLoop is the main entry point for the openvpn-auth-oauth2 daemon.
 func runLoop(args []string, stdout io.Writer, termCh <-chan os.Signal) int {
@@ -69,16 +86,29 @@ func runLoop(args []string, stdout io.Writer, termCh <-chan os.Signal) int {
 		return rc
 	}
 
-	current := loadedConfig{conf: conf, logger: logger}
-	loadConfig := func() (loadedConfig, error) {
-		conf, logger, err := loadConfigAndLogger(args, stdout)
+	current, err := prepareDaemon(ctx, loadedConfig{conf: conf, logger: logger}, sessions, false)
+	if err != nil {
+		logger.LogAttrs(ctx, slog.LevelError, "daemon initialization failed", slog.Any("err", err))
 
-		return loadedConfig{conf: conf, logger: logger}, err
+		return ReturnCodeError
 	}
 
-	for reload := false; ; reload = true {
-		returnCode, next := run(ctx, current, tokenDataStorage, sessions, termCh, loadConfig, reload)
+	loadNext := func() (*preparedDaemon, error) {
+		conf, logger, err := loadConfigAndLogger(args, stdout)
+		if err != nil {
+			return nil, err
+		}
+
+		return prepareDaemon(ctx, loadedConfig{conf: conf, logger: logger}, sessions, true)
+	}
+
+	for {
+		returnCode, next := run(ctx, current, tokenDataStorage, termCh, loadNext)
 		if returnCode != ReturnCodeReload {
+			if next != nil {
+				next.close(ctx)
+			}
+
 			return returnCode
 		}
 
@@ -90,62 +120,65 @@ func runLoop(args []string, stdout io.Writer, termCh <-chan os.Signal) int {
 	}
 }
 
-// run runs the main program logic of openvpn-auth-oauth2 for one loaded configuration.
-// On a configuration reload, it returns ReturnCodeReload and the already validated next configuration.
+// prepareDaemon creates the daemon for a loaded configuration without starting
+// it. This contacts the identity provider, and the Valkey server if configured.
 // reload is true for every configuration after the first one.
-func run(
-	ctx context.Context, current loadedConfig, tokenDataStorage tokenstorage.DataMap, sessions *sessionregistry.Registry,
-	termCh <-chan os.Signal, loadConfig configLoader, reload bool,
-) (ReturnCode, loadedConfig) {
-	conf, logger := current.conf, current.logger
-
-	logger.LogAttrs(
+func prepareDaemon(
+	ctx context.Context, loaded loadedConfig, sessions *sessionregistry.Registry, reload bool,
+) (*preparedDaemon, error) {
+	loaded.logger.LogAttrs(
 		ctx, slog.LevelDebug, "config",
-		slog.String("config", conf.String()),
+		slog.String("config", loaded.conf.String()),
 	)
 
-	tokenStorage, err := newTokenStorage(conf, tokenDataStorage)
+	tokenStorage, err := newTokenStorage(loaded.conf)
 	if err != nil {
-		logger.LogAttrs(ctx, slog.LevelError, "error creating token storage", slog.Any("err", err))
-
-		return ReturnCodeError, loadedConfig{}
+		return nil, fmt.Errorf("error creating token storage: %w", err)
 	}
 
-	defer func() {
-		if err := tokenStorage.Close(); err != nil {
-			logger.LogAttrs(ctx, slog.LevelError, "error closing token storage", slog.Any("err", err))
+	appRuntime, err := daemon.New(ctx, loaded.logger, loaded.conf, tokenStorage, sessions, reload)
+	if err != nil {
+		return nil, errors.Join(err, tokenStorage.Close())
+	}
+
+	return &preparedDaemon{loadedConfig: loaded, tokenStorage: tokenStorage, runtime: appRuntime}, nil
+}
+
+// run runs the main program logic of openvpn-auth-oauth2 for one prepared daemon.
+// On a configuration reload, it returns ReturnCodeReload and the next daemon.
+func run(
+	ctx context.Context, current *preparedDaemon, tokenDataStorage tokenstorage.DataMap,
+	termCh <-chan os.Signal, loadNext daemonLoader,
+) (ReturnCode, *preparedDaemon) {
+	defer current.close(ctx)
+
+	// The in-memory storage keeps its entries in tokenDataStorage, so they
+	// survive a configuration reload. Only one storage may use it at a time.
+	if inMemory, ok := current.tokenStorage.(*tokenstorage.InMemory); ok {
+		if err := inMemory.SetStorage(tokenDataStorage); err != nil {
+			current.logger.LogAttrs(ctx, slog.LevelError, "error setting token storage", slog.Any("err", err))
+
+			return ReturnCodeError, nil
 		}
-	}()
-
-	appRuntime, err := daemon.New(ctx, logger, conf, tokenStorage, sessions, reload)
-	if err != nil {
-		logger.LogAttrs(
-			ctx, slog.LevelError, "daemon initialization failed",
-			slog.Any("err", err),
-		)
-
-		return ReturnCodeError, loadedConfig{}
 	}
 
-	appRuntime.Start(ctx)
-	defer appRuntime.Wait()
+	current.runtime.Start(ctx)
+	defer current.runtime.Wait()
 
-	logger.LogAttrs(
+	current.logger.LogAttrs(
 		ctx, slog.LevelInfo,
-		"openvpn-auth-oauth2 started with base url "+conf.HTTP.BaseURL.String(),
+		"openvpn-auth-oauth2 started with base url "+current.conf.HTTP.BaseURL.String(),
 	)
 
-	return handleSignalsAndShutdown(ctx, termCh, logger, appRuntime, loadConfig)
+	return handleSignalsAndShutdown(ctx, termCh, current.logger, current.runtime, loadNext)
 }
 
 // refreshKeyNamespace separates refresh tokens from other state on a shared
 // storage server.
 const refreshKeyNamespace = "refresh:"
 
-// newTokenStorage creates the refresh token storage of conf. The in-memory
-// storage keeps its entries in tokenDataStorage, so they survive a
-// configuration reload.
-func newTokenStorage(conf *config.Config, tokenDataStorage tokenstorage.DataMap) (tokenstorage.Storage, error) {
+// newTokenStorage creates the refresh token storage of conf.
+func newTokenStorage(conf *config.Config) (tokenstorage.Storage, error) {
 	refresh := conf.OAuth2.Refresh
 
 	if refresh.Enabled && conf.Storage.Type == config.StorageTypeValkey {
@@ -165,12 +198,6 @@ func newTokenStorage(conf *config.Config, tokenDataStorage tokenstorage.DataMap)
 	storage, err := tokenstorage.NewInMemory(refresh.Secret.String(), refresh.Expires)
 	if err != nil {
 		return nil, fmt.Errorf("create in-memory token storage: %w", err)
-	}
-
-	if err = storage.SetStorage(tokenDataStorage); err != nil {
-		_ = storage.Close()
-
-		return nil, fmt.Errorf("set token storage: %w", err)
 	}
 
 	return storage, nil
@@ -269,18 +296,23 @@ func handleSignalsAndShutdown(
 	termCh <-chan os.Signal,
 	logger *slog.Logger,
 	appRuntime *daemon.Runtime,
-	loadConfig configLoader,
-) (ReturnCode, loadedConfig) {
-	var next loadedConfig
-
+	loadNext daemonLoader,
+) (ReturnCode, *preparedDaemon) {
 	for {
 		select {
 		case <-appRuntime.Done():
-			return handleContextDone(ctx, logger, appRuntime.Err()), next
+			return handleContextDone(ctx, logger, appRuntime.Err()), nil
 		case sig := <-termCh:
-			if reloaded, ok := handleSignal(ctx, sig, logger, appRuntime, loadConfig); ok {
-				next = reloaded
+			next := handleSignal(ctx, sig, logger, appRuntime, loadNext)
+			if next == nil {
+				continue
 			}
+
+			// This runtime is stopping, so a signal that arrived in the
+			// meantime is for the next daemon. Reading it here would lose it.
+			<-appRuntime.Done()
+
+			return handleContextDone(ctx, logger, appRuntime.Err()), next
 		}
 	}
 }
@@ -305,14 +337,14 @@ func handleContextDone(ctx context.Context, logger *slog.Logger, err error) Retu
 }
 
 // handleSignal processes incoming OS signals.
-// For SIGUSR1, it returns the validated next configuration and true if the runtime was stopped for a reload.
+// For SIGUSR1, it returns the next daemon if the runtime was stopped for a reload.
 func handleSignal(
 	ctx context.Context,
 	sig os.Signal,
 	logger *slog.Logger,
 	appRuntime *daemon.Runtime,
-	loadConfig configLoader,
-) (loadedConfig, bool) {
+	loadNext daemonLoader,
+) *preparedDaemon {
 	logger.LogAttrs(ctx, slog.LevelInfo, "receiving signal: "+sig.String())
 
 	switch sig {
@@ -327,22 +359,22 @@ func handleSignal(
 	case SIGUSR1:
 		logger.LogAttrs(ctx, slog.LevelInfo, "reloading configuration")
 
-		next, err := loadConfig()
+		next, err := loadNext()
 		if err != nil {
 			logger.LogAttrs(
 				ctx, slog.LevelError, "configuration reload failed, keeping current configuration",
 				slog.Any("err", err),
 			)
 
-			return loadedConfig{}, false
+			return nil
 		}
 
 		appRuntime.Stop(ErrReload)
 
-		return next, true
+		return next
 	default:
 		appRuntime.Stop(nil)
 	}
 
-	return loadedConfig{}, false
+	return nil
 }
