@@ -48,7 +48,7 @@ jobs:
         with:
           persist-credentials: 'false'
 
-      - uses: jkroepke/release-pkg-index@c260c962db5f0c967f965ae2b97554e315e1b742 # v1.2.0
+      - uses: jkroepke/release-pkg-index@d09dbf10db1255f34c91e7dde1d48c88062fb4c3 # v1.2.2
         with:
           repositories: jkroepke/openvpn-auth-oauth2
           formats: apt rpm
@@ -74,7 +74,7 @@ jobs:
         with:
           persist-credentials: 'false'
 
-      - uses: jkroepke/release-pkg-index@c260c962db5f0c967f965ae2b97554e315e1b742 # v1.2.0
+      - uses: jkroepke/release-pkg-index@d09dbf10db1255f34c91e7dde1d48c88062fb4c3 # v1.2.2
         with:
           repositories: jkroepke/openvpn-auth-oauth2
           formats: apt rpm
