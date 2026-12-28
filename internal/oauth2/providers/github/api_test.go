@@ -180,6 +180,12 @@ func TestGetPagination(t *testing.T) {
 			expected: "https://api.github.com/user/orgs?affiliation=owner,collaborator;admin&page=2",
 		},
 		{
+			name:     "next link without last link",
+			apiURL:   "https://api.github.com/user/orgs?page=1",
+			link:     `<https://api.github.com/user/orgs?page=2>; rel="next"`,
+			expected: "https://api.github.com/user/orgs?page=2",
+		},
+		{
 			name:    "untrusted next url",
 			apiURL:  "https://api.github.com/user/orgs?page=1",
 			link:    `<https://example.com/user/orgs?page=2>; rel="next", <https://api.github.com/user/orgs?page=3>; rel="last"`,
