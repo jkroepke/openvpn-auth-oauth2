@@ -72,7 +72,8 @@ you may want to make sure you add these lines to your oauth configuration file
 ```ini
 OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_ENABLED=true
 OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_EXPIRES=24h
-OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_SECRET=... # 16 or 24 characters
+# 16 or 24 characters
+OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_SECRET=...
 ```
 </td></tr></tbody>
 <thead><tr><td>yaml configuration</td></tr></thead>
@@ -110,7 +111,8 @@ auth-token-gen [lifetime] external-auth
 ```ini
 OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_ENABLED=true
 OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_EXPIRES=8h
-OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_SECRET=... # a static secret to encrypt token. Must be 16, 24 or 32
+# a static secret to encrypt token. Must be 16, 24 or 32
+OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_SECRET=...
 OPENVPN_AUTH_OAUTH2_OAUTH2_REFRESH_USE_SESSION_ID=true
 ```
 </td></tr></tbody>

@@ -357,7 +357,8 @@ auth-gen-token 28800 external-auth
 # openvpn-auth-oauth2 config file
 OPENVPN_AUTH_OAUTH2_OPENVPN_ADDR=unix:///run/openvpn/server.sock
 OPENVPN_AUTH_OAUTH2_OPENVPN_PASSWORD=<password>
-OPENVPN_AUTH_OAUTH2_OPENVPN_OVERRIDE_USERNAME=true # For OpenVPN 2.7+ servers
+# For OpenVPN 2.7+ servers
+OPENVPN_AUTH_OAUTH2_OPENVPN_OVERRIDE_USERNAME=true
 ```
 
 #### YAML configuration
