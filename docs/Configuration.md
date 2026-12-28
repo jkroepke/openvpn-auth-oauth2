@@ -120,7 +120,7 @@ Usage of openvpn-auth-oauth2:
   --oauth2.auth-style value
         Auth style represents how requests for tokens are authenticated to the server. Possible values: auto, params, header. See https://pkg.go.dev/golang.org/x/oauth2#AuthStyle (env: OPENVPN_AUTH_OAUTH2_OAUTH2_AUTH_STYLE) (default params)
   --oauth2.authorize-params string
-        additional url query parameter to authorize endpoint (env: OPENVPN_AUTH_OAUTH2_OAUTH2_AUTHORIZE_PARAMS)
+        additional url query parameter to authorize endpoint. Each parameter can be set only once. (env: OPENVPN_AUTH_OAUTH2_OAUTH2_AUTHORIZE_PARAMS)
   --oauth2.client.id string
         oauth2 client id (env: OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_ID)
   --oauth2.client.private-key value

@@ -284,7 +284,7 @@ func (c *Config) flagSetOAuth2(flagSet *flag.FlagSet) {
 		&c.OAuth2.AuthorizeParams,
 		"oauth2.authorize-params",
 		c.OAuth2.AuthorizeParams,
-		"additional url query parameter to authorize endpoint",
+		"additional url query parameter to authorize endpoint. Each parameter can be set only once.",
 	)
 	flagSet.TextVar(
 		&c.OAuth2.Endpoints.Discovery,

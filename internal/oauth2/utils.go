@@ -130,6 +130,11 @@ func getAuthorizeParams(authorizeParams string) ([]rp.URLParamOpt, error) {
 			return nil, fmt.Errorf("authorize param %s does not have values", key)
 		}
 
+		// The OAuth2 library keeps only one value for each key.
+		if len(value) > 1 {
+			return nil, fmt.Errorf("authorize param %s is set %d times, but only one value is supported", key, len(value))
+		}
+
 		params = append(params, rp.WithURLParam(key, value[0]))
 	}
 
