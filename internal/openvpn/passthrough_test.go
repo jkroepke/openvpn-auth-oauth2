@@ -3,6 +3,7 @@ package openvpn_test
 import (
 	"bufio"
 	"context"
+	"io"
 	"log/slog"
 	"net"
 	"net/url"
@@ -584,5 +585,33 @@ func TestPassThroughBurst(t *testing.T) {
 		require.Equal(t, messages, count, suite.Logs())
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timeout waiting for the burst. Logs:\n\n%s", suite.Logs())
+	}
+}
+
+func TestPassThroughConnectionClosedOnShutdown(t *testing.T) {
+	t.Parallel()
+
+	for _, password := range []string{"", testsuite.Secret} {
+		ctx, cancel := context.WithCancel(t.Context())
+		t.Cleanup(cancel)
+
+		conf := newPassThroughTestConfig(password)
+
+		suite, passThroughConn, passThroughNetConn := setupPassThroughConnection(ctx, t, openvpn.SchemeTCP, &conf)
+
+		// With a password, the client is still in the password prompt.
+		if password == "" {
+			passThroughConn.ExpectMessage(t, openvpn.WelcomeBanner)
+		} else {
+			_, err := io.ReadFull(passThroughNetConn, make([]byte, len("ENTER PASSWORD:")))
+			require.NoError(t, err)
+		}
+
+		suite.GetOpenVPNClient().Shutdown(ctx)
+
+		require.NoError(t, passThroughNetConn.SetReadDeadline(time.Now().Add(5*time.Second)))
+
+		_, err := passThroughNetConn.Read(make([]byte, 1))
+		require.ErrorIs(t, err, io.EOF)
 	}
 }
