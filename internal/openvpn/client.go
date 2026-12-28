@@ -184,38 +184,28 @@ func (c *Client) acceptSilentlyReAuthenticatedClient(
 	client connection.Client,
 	result types.RefreshResult,
 ) {
-	clientConfigNames := result.ClientConfigNames
+	clientConfigNames, ok, err := c.refreshedClientConfigNames(client, result)
+	if err != nil && len(result.ClientConfigNames) > 0 {
+		// The ID token of a refresh may lack a claim that the sign-in had.
+		// Only a new sign-in can tell if the user still has the profile.
+		logger.LogAttrs(ctx, slog.LevelWarn, "unable to check the selected profile", slog.Any("err", err))
+		c.startInteractiveAuth(ctx, logger, client)
 
-	if result.Tokens != nil && len(clientConfigNames) == 0 {
-		var err error
+		return
+	}
 
-		clientConfigNames, err = c.oauth2.ResolveClientConfigNames(
-			types.AuthModeNonInteractive,
-			state.State{
-				Client:       stateClientIdentifier(client),
-				IPAddr:       client.IPAddr,
-				IPPort:       client.IPPort,
-				SessionState: client.SessionState,
-			},
-			result.Tokens,
-			result.User,
-		)
-		if err != nil {
-			logger.LogAttrs(ctx, deny.InvalidClientConfig.LogLevel(), "failed to resolve client config", slog.Any("err", err))
-			c.DenyClient(ctx, logger, stateClientIdentifier(client), deny.InvalidClientConfig)
+	if err != nil {
+		logger.LogAttrs(ctx, deny.InvalidClientConfig.LogLevel(), "failed to resolve client config", slog.Any("err", err))
+		c.DenyClient(ctx, logger, stateClientIdentifier(client), deny.InvalidClientConfig)
 
-			return
-		}
+		return
+	}
 
-		// The login had one profile, so none was stored, but there are more now.
-		if c.conf.OpenVPN.ClientConfig.Enabled &&
-			c.conf.OpenVPN.ClientConfig.Strategy == config.OpenVPNConfigStrategyUserSelector &&
-			len(clientConfigNames) > 1 {
-			logger.LogAttrs(ctx, slog.LevelInfo, "client has to select a profile; interactive authentication is required")
-			c.startInteractiveAuth(ctx, logger, client)
+	if !ok {
+		logger.LogAttrs(ctx, slog.LevelInfo, "client has to select a profile; interactive authentication is required")
+		c.startInteractiveAuth(ctx, logger, client)
 
-			return
-		}
+		return
 	}
 
 	clientIdentifier := stateClientIdentifier(client)
@@ -228,6 +218,49 @@ func (c *Client) acceptSilentlyReAuthenticatedClient(
 	}
 
 	c.oauth2.RegisterClient(ctx, logger, clientIdentifier, result.User.Username, result.Identity)
+}
+
+// refreshedClientConfigNames returns the client config names for a silently
+// re-authenticated client. It returns false if the user has to select a
+// profile, because there are several now or the selected one is no longer
+// available to them.
+func (c *Client) refreshedClientConfigNames(client connection.Client, result types.RefreshResult) ([]string, bool, error) {
+	selected := result.ClientConfigNames
+	userSelector := c.conf.OpenVPN.ClientConfig.Enabled &&
+		c.conf.OpenVPN.ClientConfig.Strategy == config.OpenVPNConfigStrategyUserSelector
+
+	if result.Tokens == nil {
+		return selected, true, nil
+	}
+
+	// Providers may omit the ID token on refresh. The available profiles are
+	// unknown then, so the selected one stays.
+	if len(selected) > 0 && (!userSelector || result.Tokens.IDTokenClaims == nil) {
+		return selected, true, nil
+	}
+
+	available, err := c.oauth2.ResolveClientConfigNames(
+		types.AuthModeNonInteractive,
+		state.State{
+			Client:       stateClientIdentifier(client),
+			IPAddr:       client.IPAddr,
+			IPPort:       client.IPPort,
+			SessionState: client.SessionState,
+		},
+		result.Tokens,
+		result.User,
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("resolve client config names: %w", err)
+	}
+
+	if len(selected) == 0 {
+		return available, !userSelector || len(available) <= 1, nil
+	}
+
+	lost := slices.ContainsFunc(selected, func(name string) bool { return !slices.Contains(available, name) })
+
+	return selected, !lost, nil
 }
 
 func stateClientIdentifier(client connection.Client) state.ClientIdentifier {

@@ -141,6 +141,17 @@ let `openvpn.client-config.ignore-not-found` skip missing files.
 one config name. If the resolver returns one config name, that config is used
 directly. If the resolver returns an empty list, `DEFAULT.conf` is used.
 
+With `oauth2.refresh.validate-user=true`, the resolver runs again on each
+non-interactive login. If the selected profile is no longer in its result, the
+user has to log in and select a profile again. If the provider returns no ID
+token on refresh, the selected profile stays.
+
+Some providers return an ID token on refresh that lacks claims of the first
+login. If the resolver needs such a claim, the user has to log in again on each
+non-interactive login. To avoid that, configure the provider to include the
+claim on refresh. For the default `groups` claim, `oauth2.user-info=true` works
+too if the provider returns the groups from its UserInfo endpoint.
+
 ```yaml
 openvpn:
   client-config:
