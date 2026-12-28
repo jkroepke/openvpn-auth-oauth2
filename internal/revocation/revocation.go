@@ -3,11 +3,15 @@
 // A revocation, for example from a CAEP session-revoked event, is applied to
 // every matching session in the session registry in this order:
 //
-//  1. The entry is removed from the registry, so the disconnect that follows
-//     keeps no dormant entry for it.
-//  2. Its stored refresh state is deleted, so a reconnecting client has to
+//  1. Its stored refresh state is deleted, so a reconnecting client has to
 //     log in interactively.
+//  2. The entry is removed from the registry, so the disconnect that follows
+//     keeps no dormant entry for it.
 //  3. A connected client is terminated with client-kill.
+//
+// If the refresh state can't be deleted, the entry stays in the registry, so
+// the revocation finds it when it is applied again. The client is terminated
+// regardless.
 //
 // Deleting the refresh state before the kill ensures that a client
 // reconnecting at any point lands in the interactive login, never in a
@@ -71,8 +75,8 @@ func New(
 // one, it names every session of the user (user level). User-level
 // revocations are ignored when ssf.user-level-revocation is false.
 //
-// A session whose client could not be terminated stays in the registry, so
-// the revocation can be applied again.
+// A session whose refresh state could not be deleted or whose client could not
+// be terminated stays in the registry, so the revocation can be applied again.
 func (e *Enforcer) Revoke(ctx context.Context, subject sessionregistry.Identity) (int, error) {
 	scope := metrics.RevocationScopeUser
 	if subject.SessionID != "" {
@@ -162,15 +166,16 @@ func (e *Enforcer) revokeMatching(ctx context.Context, logger *slog.Logger, subj
 
 			attempted[key] = struct{}{}
 
-			if !e.sessions.Remove(entry) {
-				// A concurrent revocation handled it, or the client disconnected.
-				missed = true
+			ended, err := e.revokeEntry(ctx, logger, entry)
+			if err != nil {
+				errs = append(errs, err)
 
 				continue
 			}
 
-			if err := e.revokeEntry(ctx, logger, entry); err != nil {
-				errs = append(errs, err)
+			if !ended {
+				// A concurrent revocation handled it, or the client disconnected.
+				missed = true
 
 				continue
 			}
@@ -186,7 +191,9 @@ func (e *Enforcer) revokeMatching(ctx context.Context, logger *slog.Logger, subj
 	return len(attempted), revoked, errors.Join(errs...)
 }
 
-func (e *Enforcer) revokeEntry(ctx context.Context, logger *slog.Logger, entry sessionregistry.Entry) error {
+// revokeEntry ends the session of entry. It returns false if the entry was no
+// longer in the registry.
+func (e *Enforcer) revokeEntry(ctx context.Context, logger *slog.Logger, entry sessionregistry.Entry) (bool, error) {
 	logger = logger.With(
 		slog.Uint64("cid", entry.CID),
 		slog.String("session_id", entry.OpenVPNSessionID),
@@ -194,28 +201,38 @@ func (e *Enforcer) revokeEntry(ctx context.Context, logger *slog.Logger, entry s
 		slog.Bool("connected", entry.Connected),
 	)
 
-	var refreshErr error
-
 	if err := e.refreshState.RevokeRefreshState(ctx, logger, entry); err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "unable to delete the refresh state of a revoked session", slog.Any("err", err))
 
-		refreshErr = fmt.Errorf("delete refresh state: %w", err)
+		return false, errors.Join(fmt.Errorf("delete refresh state: %w", err), e.killClient(ctx, logger, entry))
 	}
 
-	if entry.Connected {
-		if err := e.killer.KillClient(ctx, logger, entry.CID); err != nil {
-			logger.LogAttrs(ctx, slog.LevelError, "unable to terminate the OpenVPN session of a revoked session", slog.Any("err", err))
-			e.sessions.Add(entry)
-
-			return errors.Join(refreshErr, fmt.Errorf("terminate OpenVPN session: %w", err))
-		}
+	if !e.sessions.Remove(entry) {
+		return false, nil
 	}
 
-	if refreshErr != nil {
-		return refreshErr
+	if err := e.killClient(ctx, logger, entry); err != nil {
+		e.sessions.Add(entry)
+
+		return false, err
 	}
 
 	logger.LogAttrs(ctx, slog.LevelInfo, "revoked OpenVPN session")
+
+	return true, nil
+}
+
+// killClient terminates the client of a connected entry.
+func (e *Enforcer) killClient(ctx context.Context, logger *slog.Logger, entry sessionregistry.Entry) error {
+	if !entry.Connected {
+		return nil
+	}
+
+	if err := e.killer.KillClient(ctx, logger, entry.CID); err != nil {
+		logger.LogAttrs(ctx, slog.LevelError, "unable to terminate the OpenVPN session of a revoked session", slog.Any("err", err))
+
+		return fmt.Errorf("terminate OpenVPN session: %w", err)
+	}
 
 	return nil
 }

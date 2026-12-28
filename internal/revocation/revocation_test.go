@@ -207,16 +207,40 @@ func TestRevokeIsRetriedAfterKillFailure(t *testing.T) {
 	assert.Equal(t, []string{"refresh 1", "kill 1", "refresh 1", "kill 1"}, rec.recorded())
 }
 
-func TestRevokeKillsEvenIfRefreshStateFails(t *testing.T) {
+func TestRevokeIsRetriedAfterRefreshStateFailure(t *testing.T) {
 	t.Parallel()
 
-	enforcer, _, rec, _ := newEnforcer(t, true)
-	rec.refreshErr = errors.New("token store failed")
+	for _, tc := range []struct {
+		sid         string
+		failedSteps []string
+		retrySteps  []string
+	}{
+		{sid: "sid-1", failedSteps: []string{"refresh 1", "kill 1"}, retrySteps: []string{"refresh 1", "kill 1"}},
+		{sid: "sid-3", failedSteps: []string{"refresh ovpn-3"}, retrySteps: []string{"refresh ovpn-3"}},
+	} {
+		t.Run(tc.sid, func(t *testing.T) {
+			t.Parallel()
 
-	count, err := enforcer.Revoke(t.Context(), sessionregistry.Identity{Issuer: issuer, SessionID: "sid-1"})
-	require.ErrorIs(t, err, rec.refreshErr)
-	assert.Zero(t, count)
-	assert.Equal(t, []string{"refresh 1", "kill 1"}, rec.recorded())
+			enforcer, sessions, rec, _ := newEnforcer(t, true)
+			rec.refreshErr = errors.New("token store failed")
+
+			subject := sessionregistry.Identity{Issuer: issuer, SessionID: tc.sid}
+
+			count, err := enforcer.Revoke(t.Context(), subject)
+			require.ErrorIs(t, err, rec.refreshErr)
+			assert.Zero(t, count)
+			assert.Equal(t, tc.failedSteps, rec.recorded())
+			assert.Len(t, sessions.Lookup(subject), 1, "the refresh state is still stored")
+
+			rec.refreshErr = nil
+
+			count, err = enforcer.Revoke(t.Context(), subject)
+			require.NoError(t, err)
+			assert.Equal(t, 1, count)
+			assert.Equal(t, append(tc.failedSteps, tc.retrySteps...), rec.recorded())
+			assert.Empty(t, sessions.Lookup(subject))
+		})
+	}
 }
 
 func TestRevokeWithoutSubject(t *testing.T) {
@@ -278,6 +302,6 @@ func TestRevokeFindsClientsThatDisconnectDuringRevocation(t *testing.T) {
 	count, err := enforcer.Revoke(t.Context(), sessionregistry.Identity{Issuer: issuer, Subject: "alice-sub"})
 	require.NoError(t, err)
 	assert.Equal(t, 2, count)
-	assert.Equal(t, []string{"refresh 1", "kill 1", "refresh ovpn-2"}, rec.recorded())
+	assert.Equal(t, []string{"refresh 1", "kill 1", "refresh 2", "refresh ovpn-2"}, rec.recorded())
 	assert.Equal(t, 0, sessions.Len())
 }
