@@ -253,6 +253,9 @@ func (c *Client) OAuth2ProfileSubmit() http.Handler {
 
 		logger.LogAttrs(ctx, slog.LevelInfo, "successful authorization via oauth2 with profile selection")
 
+		ctx, cancelAccept := c.acceptContext(ctx)
+		defer cancelAccept()
+
 		if err = c.openvpn.AcceptPendingClient(ctx, logger, oAuth2State.Client, oAuth2State.Binding, username, clientConfigName); err != nil {
 			c.denyClient(ctx, w, logger, oAuth2State, deny.ReasonOf(err, deny.AcceptFailed), "OpenVPN", err.Error())
 
@@ -612,6 +615,14 @@ func (c *Client) renderClientConfigProfileSelector(
 	return nil
 }
 
+// acceptContext returns the context for accepting an authorized client. It does
+// not end with the browser request: OpenVPN may accept the client although the
+// browser is gone, and the session must be registered then, so that it can be
+// revoked later.
+func (c *Client) acceptContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), c.conf.OpenVPN.CommandTimeout+30*time.Second)
+}
+
 // acceptOAuth2Client accepts the OpenVPN client, stores refresh state, and renders the success page.
 func (c *Client) acceptOAuth2Client(
 	ctx context.Context,
@@ -619,6 +630,9 @@ func (c *Client) acceptOAuth2Client(
 	req codeExchangeRequest,
 	clientConfigNames ...string,
 ) {
+	ctx, cancel := c.acceptContext(ctx)
+	defer cancel()
+
 	if err := c.openvpn.AcceptPendingClient(ctx, req.logger, req.session.Client, req.session.Binding, req.username, clientConfigNames...); err != nil {
 		c.denyClient(ctx, w, req.logger, req.session, deny.ReasonOf(err, deny.AcceptFailed), "OpenVPN", err.Error())
 
