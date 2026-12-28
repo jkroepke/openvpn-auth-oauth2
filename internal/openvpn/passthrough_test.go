@@ -1,6 +1,7 @@
 package openvpn_test
 
 import (
+	"bufio"
 	"context"
 	"log/slog"
 	"net"
@@ -501,4 +502,87 @@ func TestPassThroughHoldRelease(t *testing.T) {
 
 	// Other hold commands are still forwarded, and nothing else was.
 	forwardPassThroughCommand(t, suite, passThroughConn, "hold off", "SUCCESS: hold flag set to OFF")
+}
+
+// A pass-through client that stops reading must not delay VPN logins.
+func TestPassThroughClientThatStopsReading(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := newPassThroughTestConfig("")
+	conf.Log.Level = slog.LevelInfo
+
+	suite, passThroughConn, _ := setupPassThroughConnection(ctx, t, openvpn.SchemeTCP, &conf)
+	passThroughConn.ExpectMessage(t, openvpn.WelcomeBanner)
+
+	// More than the socket buffers and the queue hold.
+	line := ">LOG:1703401559,I," + strings.Repeat("x", 32<<10)
+	for range 2000 {
+		suite.SendMessagef(t, "%s", line)
+	}
+
+	suite.SendMessagef(t, ">CLIENT:CONNECT,0,1\r\n>CLIENT:ENV,common_name=test\r\n>CLIENT:ENV,END")
+
+	start := time.Now()
+
+	suite.ExpectMessage(t, `client-deny 0 1 "OpenVPN Client does not support SSO authentication via webauth"`)
+	assert.Less(t, time.Since(start), 5*time.Second)
+	suite.SendMessagef(t, "SUCCESS: client-deny command succeeded")
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(suite.Logs(), "pass-through: closed connection")
+	}, 5*time.Second, 10*time.Millisecond)
+
+	// The next client is served.
+	nextConn := testsuite.NewConn(dialPassThroughConnection(ctx, t, suite, openvpn.SchemeTCP)).WithLogs(suite.Logs)
+	nextConn.ExpectMessage(t, openvpn.WelcomeBanner)
+	forwardPassThroughCommand(t, suite, nextConn, "pid", "SUCCESS: pid=7")
+}
+
+// TestPassThroughBurst checks that a client that reads its messages gets all of
+// a burst, although OpenVPN sends faster than the client takes them.
+func TestPassThroughBurst(t *testing.T) {
+	t.Parallel()
+
+	const messages = 20000
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+
+	conf := newPassThroughTestConfig("")
+	conf.Log.Level = slog.LevelInfo
+
+	suite, passThroughConn, netConn := setupPassThroughConnection(ctx, t, openvpn.SchemeTCP, &conf)
+	passThroughConn.ExpectMessage(t, openvpn.WelcomeBanner)
+
+	received := make(chan int, 1)
+
+	go func() {
+		scanner := bufio.NewScanner(netConn)
+		count := 0
+
+		for count < messages && scanner.Scan() {
+			if scanner.Text() == ">BYTECOUNT_CLI:"+strconv.Itoa(count)+",1,2" {
+				count++
+			}
+		}
+
+		received <- count
+	}()
+
+	var burst strings.Builder
+	for i := range messages {
+		burst.WriteString(">BYTECOUNT_CLI:" + strconv.Itoa(i) + ",1,2\r\n")
+	}
+
+	suite.SendMessagef(t, "%s", strings.TrimSuffix(burst.String(), "\r\n"))
+
+	select {
+	case count := <-received:
+		require.Equal(t, messages, count, suite.Logs())
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timeout waiting for the burst. Logs:\n\n%s", suite.Logs())
+	}
 }

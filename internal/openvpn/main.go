@@ -47,7 +47,6 @@ func New(logger *slog.Logger, conf *config.Config, appMetrics *metrics.Metrics) 
 		commandResponseCh: make(chan string),
 		commandTimer:      time.NewTimer(conf.OpenVPN.CommandTimeout),
 		commandsCh:        make(chan string, 10),
-		passThroughCh:     make(chan string, 10),
 		shutdownCh:        make(chan struct{}),
 		// A sign-in link is valid for openvpn.auth-pending-timeout.
 		pendingAuth: newPendingAuthTable(conf.OpenVPN.AuthPendingTimeout + time.Minute),

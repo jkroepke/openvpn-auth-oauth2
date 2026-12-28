@@ -35,13 +35,14 @@ type Client struct {
 	scanner           *bufio.Scanner
 	ctxCancel         context.CancelFunc
 	clientsCh         chan connection.Client
-	passThroughCh     chan string
 	shutdownCh        chan struct{}
 	conf              *config.Config
 	metrics           *metrics.Metrics
 	// pendingAuth is per Client, and a Client serves one management
 	// connection, so a reconnect starts with an empty table.
 	pendingAuth *pendingAuthTable
+	// passThroughSession is the authenticated pass-through client, or nil.
+	passThroughSession atomic.Pointer[passThroughSession]
 	// pendingClientAddress is owned by the handleMessages goroutine.
 	pendingClientAddress clientAddress
 	commandsBuffer       bytes.Buffer
@@ -50,7 +51,6 @@ type Client struct {
 	closed               atomic.Uint32
 	commandTimedOut      atomic.Bool
 	ready                atomic.Bool
-	passThroughConnected atomic.Uint32
 }
 
 // clientAddress is the primary VPN address announced by >CLIENT:ADDRESS.
