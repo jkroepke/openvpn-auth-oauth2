@@ -19,6 +19,15 @@ Each token is tied to either the OpenVPN client ID or OpenVPN session ID
 (only the session ID with the [Valkey storage](#valkey-storage)).
 OpenVPN reuses client IDs, so a token tied to a client ID is only used while that client stays connected, for example on `reneg-sec`.
 A client that connects again has to log in interactively.
+
+If a client disappears without a disconnect, OpenVPN keeps its session until `keepalive` ends it.
+A new client from the same IP address and port, with the same certificate common name and username, continues that session.
+With `auth-gen-token [lifetime] external-auth`, openvpn-auth-oauth2 notices this, because the new client has no valid auth-token,
+and denies it. For the same reason, a client that ignores the auth-token, for example with `pull-filter`,
+is denied on `reneg-sec`. A client without a username needs `openvpn.auth-token-user=true` (default) or
+`openvpn.override-username=true` to use its auth-token.
+Without `auth-gen-token`, OpenVPN doesn't report the difference. Use `auth-gen-token` and one certificate for each user.
+
 To keep them across restarts or share them between OpenVPN servers, see
 [Refresh token storage](#refresh-token-storage).
 
