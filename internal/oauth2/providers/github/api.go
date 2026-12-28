@@ -110,10 +110,6 @@ func getPagination(apiURL string, resp *http.Response) (string, error) {
 	links := resp.Header.Get("Link")
 
 	nextPageURL, lastPageURL := parsePaginationLinks(links)
-	if lastPageURL == "" {
-		return "", nil
-	}
-
 	for _, paginationURL := range []string{nextPageURL, lastPageURL} {
 		if paginationURL == "" {
 			continue
