@@ -59,6 +59,8 @@ func TestAssets(t *testing.T) {
 	require.HTTPStatusCode(t, handler.ServeHTTP, http.MethodGet, "/", nil, http.StatusNotFound)
 	require.HTTPSuccess(t, handler.ServeHTTP, http.MethodGet, "/assets/favicon.svg", nil)
 	require.HTTPSuccess(t, handler.ServeHTTP, http.MethodGet, "/assets/i18n/de.json", nil)
+	// i18n.js asks for the language code, not the country code.
+	require.HTTPSuccess(t, handler.ServeHTTP, http.MethodGet, "/assets/i18n/uk.json", nil)
 }
 
 func TestCustomAssets(t *testing.T) {
