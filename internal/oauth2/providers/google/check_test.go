@@ -250,6 +250,69 @@ func TestValidateGroupsChecksAllConfiguredGroupsAfterFirstMatch(t *testing.T) {
 	}
 }
 
+func TestValidateGroupsPagination(t *testing.T) {
+	t.Parallel()
+
+	const (
+		otherMember = `{"memberships": [{"name": "groups/000000000000000/memberships/1"}]`
+		pageToken   = "a+b/c=&d"
+	)
+
+	token := &oidc.Tokens[*idtoken.Claims]{
+		Token: &gooauth2.Token{
+			AccessToken: "TOKEN",
+		},
+		IDTokenClaims: &idtoken.Claims{},
+	}
+
+	conf := config.Config{
+		OAuth2: config.OAuth2{
+			Validate: config.OAuth2Validate{
+				Groups: []string{"000000000000000", "000000000000001"},
+			},
+		},
+	}
+
+	var requests atomic.Int32
+
+	httpClient := &http.Client{
+		Transport: testsuite.NewRoundTripperFunc(nil, func(_ http.RoundTripper, req *http.Request) (*http.Response, error) {
+			resp := httptest.NewRecorder()
+
+			switch {
+			case requests.Add(1) > 3:
+				resp.WriteHeader(http.StatusInternalServerError)
+				_, _ = resp.WriteString(`{"error": {"message": "too many requests"}}`)
+			case strings.Contains(req.URL.Path, "000000000000001"):
+				_, _ = resp.WriteString(`{"memberships": [{"name": "groups/000000000000001/memberships/123456789101112131415"}]}`)
+			case !req.URL.Query().Has("pageToken"):
+				_, _ = resp.WriteString(otherMember + `, "nextPageToken": "` + pageToken + `"}`)
+			case req.URL.Query().Get("pageToken") == pageToken:
+				// The last page has no nextPageToken.
+				_, _ = resp.WriteString(otherMember + `}`)
+			default:
+				resp.WriteHeader(http.StatusBadRequest)
+				_, _ = resp.WriteString(`{"error": {"message": "invalid page token"}}`)
+			}
+
+			return resp.Result(), nil
+		}),
+	}
+
+	provider, err := google.NewProvider(t.Context(), &conf, httpClient)
+	require.NoError(t, err)
+
+	user, err := provider.GetUser(
+		t.Context(),
+		slog.New(slog.DiscardHandler),
+		token,
+		&types.UserInfo{Subject: "123456789101112131415"},
+	)
+	require.NoError(t, err)
+	require.NoError(t, provider.CheckUser(t.Context(), state.State{}, user, token))
+	assert.EqualValues(t, 3, requests.Load())
+}
+
 func TestValidateGroupsTransitive(t *testing.T) {
 	t.Parallel()
 

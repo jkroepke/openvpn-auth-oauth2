@@ -49,13 +49,12 @@ func (p Provider) checkGroupMembership(ctx context.Context, groupID string, user
 		Path:   fmt.Sprintf("/v1/groups/%s/memberships", groupID),
 	}
 
-	var (
-		result groupMembershipPage
-		err    error
-	)
-
 	for {
-		if err = get[groupMembershipPage](ctx, p.httpClient, tokens.AccessToken, apiURL, &result); err != nil {
+		// Decode every page into a new value. The last page may omit nextPageToken,
+		// and json.Unmarshal would then keep the token of the page before.
+		var result groupMembershipPage
+
+		if err := get[groupMembershipPage](ctx, p.httpClient, tokens.AccessToken, apiURL, &result); err != nil {
 			return false, err
 		}
 
@@ -69,7 +68,7 @@ func (p Provider) checkGroupMembership(ctx context.Context, groupID string, user
 			break
 		}
 
-		apiURL.RawQuery = "pageToken=" + result.NextPageToken
+		apiURL.RawQuery = url.Values{"pageToken": {result.NextPageToken}}.Encode()
 	}
 
 	return false, nil
