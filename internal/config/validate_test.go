@@ -13,6 +13,7 @@ import (
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/test/testsuite"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 )
 
 func TestValidate(t *testing.T) {
@@ -721,6 +722,15 @@ func TestValidateRejectsUnusableValues(t *testing.T) {
 			"negative command timeout",
 			func(conf *config.Config) { conf.OpenVPN.CommandTimeout = -10 * time.Second },
 			"openvpn.command-timeout must be greater than 0",
+		},
+		{
+			"private key with auth style header",
+			func(conf *config.Config) {
+				conf.OAuth2.Client.Secret = ""
+				conf.OAuth2.Client.PrivateKey = "key"
+				conf.OAuth2.AuthStyle = config.OAuth2AuthStyle(oauth2.AuthStyleInHeader)
+			},
+			"oauth2.auth-style=header can't be used with oauth2.client.private-key",
 		},
 		{
 			"base URL with query",

@@ -11,6 +11,7 @@ import (
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config/types"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/tokenstorage"
+	"golang.org/x/oauth2"
 )
 
 // minRefreshExpires is the shortest accepted oauth2.refresh.expires. A shorter
@@ -206,6 +207,10 @@ func validateOAuth2Config(conf *Config) error {
 
 	if conf.OAuth2.Client.Secret.String() != "" && conf.OAuth2.Client.PrivateKey.String() != "" {
 		return errors.New("only one of oauth2.client.private-key or oauth2.client.secret is allowed")
+	}
+
+	if conf.OAuth2.Client.PrivateKey.String() != "" && conf.OAuth2.AuthStyle.AuthStyle() == oauth2.AuthStyleInHeader {
+		return errors.New("oauth2.auth-style=header can't be used with oauth2.client.private-key")
 	}
 
 	if err := validateURL(conf.OAuth2.Endpoints.Discovery); err != nil {
