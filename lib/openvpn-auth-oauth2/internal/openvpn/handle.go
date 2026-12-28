@@ -96,19 +96,13 @@ func (p *PluginHandle) handleAuthUserPassVerify(clientEnvList **c.Char, perClien
 		return c.OpenVPNPluginFuncError
 	}
 
-	sessionID, ok := envArray["session_id"]
-	if !ok {
-		p.logger.ErrorContext(p.ctx, "missing session_id in env vars")
-
-		return c.OpenVPNPluginFuncError
-	}
-
 	currentClientID, currentKeyID, reauth := perClientContext.startAuthentication()
 
 	logger := p.logger.With(
 		slog.Uint64("client_id", currentClientID),
 		slog.Uint64("key_id", currentKeyID),
-		slog.String("session_id", sessionID),
+		// Only set if the OpenVPN server uses auth-gen-token.
+		slog.String("session_id", envArray["session_id"]),
 		slog.String("client_ip", fmt.Sprintf("%s:%s", envArray["untrusted_ip"], envArray["untrusted_port"])),
 	)
 
