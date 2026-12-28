@@ -22,6 +22,23 @@ func TestSliceUnmarshalText(t *testing.T) {
 	assert.Equal(t, types.StringSlice{"a", "b", "c", "d"}, slice)
 }
 
+func TestSliceUnmarshalTextEmptyAndSpaces(t *testing.T) {
+	t.Parallel()
+
+	slice := types.StringSlice{"previous"}
+
+	require.NoError(t, slice.UnmarshalText([]byte("a, b ,c")))
+	assert.Equal(t, types.StringSlice{"a", "b", "c"}, slice)
+
+	require.NoError(t, slice.UnmarshalText(nil))
+	assert.Empty(t, slice)
+
+	regexpSlice := types.RegexpSlice{regexp.MustCompile("previous")}
+
+	require.NoError(t, regexpSlice.UnmarshalText([]byte("")))
+	assert.Empty(t, regexpSlice)
+}
+
 func TestSliceMarshalText(t *testing.T) {
 	t.Parallel()
 
