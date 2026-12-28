@@ -61,6 +61,7 @@ The [certbot](https://certbot.eff.org/instructions) is a recommended tool to get
 Alternatively, can use [acme.sh](https://acme.sh/), which is a pure Unix shell script implementing ACME client protocol.
 
 openvpn-auth-oauth2 requires a [`SIGHUP` signal](https://en.wikipedia.org/wiki/SIGHUP) to reload the TLS certificate.
+If the new certificate cannot be loaded, openvpn-auth-oauth2 logs the error and keeps using the current one.
 
 ## Signing certificates with certbot via dns-challenge
 
