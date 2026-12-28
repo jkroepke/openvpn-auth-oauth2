@@ -144,5 +144,9 @@ func TestLookupConfigArgument(t *testing.T) {
 	require.Equal(t, "environment.yaml", lookupConfigArgument([]string{"openvpn-auth-oauth2"}))
 	require.Equal(t, "flag.yaml", lookupConfigArgument([]string{"openvpn-auth-oauth2", "--config", "flag.yaml"}))
 	require.Equal(t, "flag.yaml", lookupConfigArgument([]string{"openvpn-auth-oauth2", "--config=flag.yaml"}))
+	require.Equal(t, "flag.yaml", lookupConfigArgument([]string{"openvpn-auth-oauth2", "-config", "flag.yaml"}))
+	require.Equal(t, "flag.yaml", lookupConfigArgument([]string{"openvpn-auth-oauth2", "-config=flag.yaml"}))
+	require.Equal(t, "environment.yaml", lookupConfigArgument([]string{"openvpn-auth-oauth2", "config", "flag.yaml"}))
 	require.Empty(t, lookupConfigArgument([]string{"openvpn-auth-oauth2", "--config"}))
+	require.Empty(t, lookupConfigArgument([]string{"openvpn-auth-oauth2", "-config"}))
 }
