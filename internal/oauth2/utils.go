@@ -28,11 +28,42 @@ func checkClientIPAddr(r *http.Request, conf *config.Config, session state.State
 		}
 	}
 
-	if clientIP != session.IPAddr {
+	if !sameIPAddr(clientIP, session.IPAddr) {
 		return fmt.Errorf("%w: http client ip %s and vpn ip %s is different", ErrClientRejected, clientIP, session.IPAddr)
 	}
 
 	return nil
+}
+
+// sameIPAddr reports whether both texts are the same IP address, whatever
+// notation they use. A text that is not an IP address is never the same.
+func sameIPAddr(left, right string) bool {
+	leftAddr, leftErr := parseIPAddr(left)
+	rightAddr, rightErr := parseIPAddr(right)
+
+	return leftErr == nil && rightErr == nil && leftAddr == rightAddr
+}
+
+// parseIPAddr parses an IP address with an optional port, which some proxies
+// append in X-Forwarded-For. An IPv4-mapped IPv6 address becomes the IPv4 address.
+func parseIPAddr(text string) (netip.Addr, error) {
+	if addrPort, err := netip.ParseAddrPort(text); err == nil {
+		return addrPort.Addr().Unmap(), nil
+	}
+
+	// An IPv6 address without a port may still be in brackets.
+	if inner, ok := strings.CutPrefix(text, "["); ok {
+		if inner, ok = strings.CutSuffix(inner, "]"); ok {
+			text = inner
+		}
+	}
+
+	addr, err := netip.ParseAddr(text)
+	if err != nil {
+		return netip.Addr{}, fmt.Errorf("parse IP address: %w", err)
+	}
+
+	return addr.Unmap(), nil
 }
 
 func clientIPFromForwardedChain(remoteAddr string, forwardedForHeaders, trustedProxies []string) string {
@@ -64,12 +95,10 @@ func clientIPFromForwardedChain(remoteAddr string, forwardedForHeaders, trustedP
 }
 
 func addrTrustedProxy(addrText string, trustedProxies []string) bool {
-	addr, err := netip.ParseAddr(addrText)
+	addr, err := parseIPAddr(addrText)
 	if err != nil {
 		return false
 	}
-
-	addr = addr.Unmap()
 
 	for _, trustedProxy := range trustedProxies {
 		trustedProxy = strings.TrimSpace(trustedProxy)

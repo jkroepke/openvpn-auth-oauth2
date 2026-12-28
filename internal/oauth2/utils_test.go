@@ -102,3 +102,44 @@ func TestCheckClientIPAddrProxyHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckClientIPAddrNotation(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name         string
+		forwardedFor string
+		sessionIP    string
+		rejected     bool
+	}{
+		{name: "port appended", forwardedFor: "203.0.113.7:51234", sessionIP: "203.0.113.7"},
+		{name: "ipv4-mapped ipv6", forwardedFor: "::ffff:203.0.113.7", sessionIP: "203.0.113.7"},
+		{name: "ipv6 not shortened", forwardedFor: "2001:DB8::0:7", sessionIP: "2001:db8::7"},
+		{name: "ipv6 with port", forwardedFor: "[2001:db8::7]:443", sessionIP: "2001:db8::7"},
+		{name: "ipv6 in brackets", forwardedFor: "[2001:db8::7]", sessionIP: "2001:db8::7"},
+		{name: "trusted proxy with port", forwardedFor: "203.0.113.7, 10.0.0.2:443", sessionIP: "203.0.113.7"},
+		{name: "other address", forwardedFor: "203.0.113.8:51234", sessionIP: "203.0.113.7", rejected: true},
+		{name: "not an address", forwardedFor: "unknown", sessionIP: "unknown", rejected: true},
+		{name: "address with other text", forwardedFor: "203.0.113.7x", sessionIP: "203.0.113.7", rejected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := config.Defaults
+			conf.HTTP.EnableProxyHeaders = true
+			conf.HTTP.TrustedProxies = types.StringSlice{"10.0.0.0/8"}
+
+			req := &http.Request{
+				RemoteAddr: "10.0.0.1:1",
+				Header:     http.Header{"X-Forwarded-For": []string{tc.forwardedFor}},
+			}
+
+			err := checkClientIPAddr(req, &conf, state.State{IPAddr: tc.sessionIP})
+			if tc.rejected {
+				require.ErrorIs(t, err, ErrClientRejected)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
