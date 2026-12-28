@@ -59,7 +59,7 @@ func TestLoadClientConfigDisabledDoesNotReadDefault(t *testing.T) {
 	t.Parallel()
 
 	conf := config.Defaults
-	conf.OAuth2.Refresh.ValidateUser = false
+	conf.OpenVPN.AuthTokenUser = false
 	conf.OpenVPN.ClientConfig.Enabled = false
 	conf.OpenVPN.ClientConfig.Path = types.FS{FS: failOpenFS{}}
 
@@ -80,7 +80,7 @@ func TestLoadClientConfigEmptyListFallsBackToDefault(t *testing.T) {
 	t.Parallel()
 
 	conf := config.Defaults
-	conf.OAuth2.Refresh.ValidateUser = false
+	conf.OpenVPN.AuthTokenUser = false
 	conf.OpenVPN.ClientConfig.Enabled = true
 	conf.OpenVPN.ClientConfig.Strategy = config.OpenVPNConfigStrategyMerge
 	conf.OpenVPN.ClientConfig.Path = types.FS{
@@ -108,7 +108,7 @@ func TestLoadClientConfigMissingDoesNotFallBackToDefault(t *testing.T) {
 	t.Parallel()
 
 	conf := config.Defaults
-	conf.OAuth2.Refresh.ValidateUser = false
+	conf.OpenVPN.AuthTokenUser = false
 	conf.OpenVPN.ClientConfig.Enabled = true
 	conf.OpenVPN.ClientConfig.Strategy = config.OpenVPNConfigStrategyMerge
 	conf.OpenVPN.ClientConfig.Path = types.FS{
@@ -266,4 +266,28 @@ type readErrorFile struct {
 
 func (f readErrorFile) Read([]byte) (int, error) {
 	return 0, f.err
+}
+
+func TestLoadClientConfigPushesAuthTokenUser(t *testing.T) {
+	t.Parallel()
+
+	for _, validateUser := range []bool{true, false} {
+		conf := config.Defaults
+		conf.OAuth2.Refresh.ValidateUser = validateUser
+
+		client := Client{conf: &conf}
+
+		clientConfig, err := client.loadClientConfig(
+			t.Context(), slog.New(slog.DiscardHandler), state.ClientIdentifier{}, nil, "alice",
+		)
+		require.NoError(t, err)
+		require.Equal(t, []string{`push "auth-token-user YWxpY2U="`}, clientConfig)
+
+		// The client has its own username.
+		clientConfig, err = client.loadClientConfig(
+			t.Context(), slog.New(slog.DiscardHandler), state.ClientIdentifier{UsernameIsDefined: 1}, nil, "alice",
+		)
+		require.NoError(t, err)
+		require.Empty(t, clientConfig)
+	}
 }

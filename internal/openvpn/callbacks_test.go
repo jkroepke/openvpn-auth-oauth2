@@ -90,7 +90,7 @@ func TestAcceptClientPropagatesCommandRejection(t *testing.T) {
 	t.Cleanup(cancel)
 
 	conf := config.Defaults
-	conf.OAuth2.Refresh.ValidateUser = false
+	conf.OpenVPN.AuthTokenUser = false
 
 	suite := testsuite.New(&conf)
 	errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
@@ -511,7 +511,7 @@ func TestAcceptAndDenyClientRecordMetrics(t *testing.T) {
 	t.Cleanup(cancel)
 
 	conf := config.Defaults
-	conf.OAuth2.Refresh.ValidateUser = false
+	conf.OpenVPN.AuthTokenUser = false
 
 	appMetrics := metrics.New("dev", "none")
 	suite := testsuite.New(&conf, testsuite.WithMetrics(appMetrics))

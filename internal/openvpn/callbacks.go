@@ -169,10 +169,8 @@ func (c *Client) applyUsernameConfig(clientConfig []string, client state.ClientI
 		return clientConfig
 	}
 
-	if !c.conf.OAuth2.Refresh.ValidateUser && !c.conf.OpenVPN.EnforceUniqueUser {
-		return clientConfig
-	}
-
+	// Without a username, a client can't use its auth-token, so every reconnect
+	// would start a new session.
 	if c.conf.OpenVPN.AuthTokenUser && client.UsernameIsDefined == 0 {
 		if len(username) == 0 {
 			username = "username"
