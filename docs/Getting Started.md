@@ -215,6 +215,11 @@ untrusted network.
 
 ## 8. Start and verify the service
 
+`openvpn-auth-oauth2` stops when OpenVPN closes the management connection, for
+example during a restart of the OpenVPN server. systemd starts it again after 5
+seconds and keeps trying until OpenVPN is back. The two services need no
+dependency on each other for that.
+
 Enable the service and inspect its startup logs:
 
 ```bash
