@@ -170,7 +170,7 @@ Usage of openvpn-auth-oauth2:
   --openvpn.addr value
         openvpn management interface addr. Must start with unix:// or tcp:// (env: OPENVPN_AUTH_OAUTH2_OPENVPN_ADDR) (default unix:/run/openvpn/server.sock)
   --openvpn.auth-pending-timeout duration
-        How long OpenVPN server wait until user is authenticated (env: OPENVPN_AUTH_OAUTH2_OPENVPN_AUTH_PENDING_TIMEOUT) (default 3m0s)
+        How long OpenVPN server wait until user is authenticated. OpenVPN limits this time to its hand-window or half of its reneg-sec, whichever is longer. (env: OPENVPN_AUTH_OAUTH2_OPENVPN_AUTH_PENDING_TIMEOUT) (default 3m0s)
   --openvpn.auth-token-user
         Override the username of a session with the username from the token by using auth-token-user, if the client username is empty (env: OPENVPN_AUTH_OAUTH2_OPENVPN_AUTH_TOKEN_USER) (default true)
   --openvpn.bypass.common-names value
