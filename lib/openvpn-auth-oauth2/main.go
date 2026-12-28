@@ -5,6 +5,14 @@ package main
 /*
 #cgo CFLAGS: -I./include
 #include <openvpn-plugin.h>
+#include <unistd.h>
+
+// load_pid is the process that loaded the plugin and started the Go runtime.
+static pid_t load_pid;
+
+__attribute__((constructor)) static void remember_load_pid(void) {
+    load_pid = getpid();
+}
 
 int openvpn_plugin_open_v3_go(
     int version,
@@ -23,6 +31,20 @@ extern int openvpn_plugin_open_v3(
     const struct openvpn_plugin_args_open_in *arguments,
     struct openvpn_plugin_args_open_return *retptr
 ) {
+    // OpenVPN loads plugins before the daemon option forks. The threads of the
+    // Go runtime don't survive a fork, so no Go code may run in the new process.
+    if (getpid() != load_pid) {
+        if (arguments != NULL && arguments->callbacks != NULL && arguments->callbacks->plugin_log != NULL) {
+            arguments->callbacks->plugin_log(
+                PLOG_ERR, "openvpn-auth-oauth2",
+                "the plugin does not work if OpenVPN forks into the background. "
+                "Remove the daemon option and run OpenVPN in the foreground."
+            );
+        }
+
+        return OPENVPN_PLUGIN_FUNC_ERROR;
+    }
+
     return openvpn_plugin_open_v3_go(version, arguments, retptr);
 }
 
