@@ -195,23 +195,25 @@ func (s *Server) serve(ctx context.Context) error {
 	return nil
 }
 
+// systemdFile returns the socket passed by systemd. A reload creates a new
+// server in the same process, so the file stays open and referenced for the life
+// of the process: closing it, also by the garbage collector, would lose the socket.
+//
+//nolint:gochecknoglobals // systemd passes one socket per process.
+var systemdFile = sync.OnceValue(func() *os.File {
+	return os.NewFile(3, "from systemd")
+})
+
 func systemdFileListener() (net.Listener, error) {
-	systemdFile := os.NewFile(3, "from systemd")
-	if systemdFile == nil {
+	file := systemdFile()
+	if file == nil {
 		return nil, errors.New("systemd listener file is nil")
 	}
 
-	listener, err := net.FileListener(systemdFile)
-
-	closeErr := systemdFile.Close()
+	// net.FileListener works on a duplicate of the file.
+	listener, err := net.FileListener(file)
 	if err != nil {
-		return nil, fmt.Errorf("net.FileListener: %w", errors.Join(err, closeErr))
-	}
-
-	if closeErr != nil {
-		_ = listener.Close()
-
-		return nil, fmt.Errorf("close systemd listener file: %w", closeErr)
+		return nil, fmt.Errorf("net.FileListener: %w", err)
 	}
 
 	return listener, nil
