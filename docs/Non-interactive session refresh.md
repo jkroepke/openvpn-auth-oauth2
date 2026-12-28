@@ -191,6 +191,10 @@ Recommendations:
   [ACL user](https://valkey.io/topics/acl/) that may only use its key prefix, for example
   `user openvpn-auth-oauth2 on >password ~openvpn-auth-oauth2:* +get +set +getdel +del +hello +ping`.
   Add `+select` if the URL names a database other than 0.
+- With Sentinel, add `+role` to this ACL user on the master and on each replica, because a replica can become the master.
+  Create a user with the same name and password on each Sentinel, for example
+  `user openvpn-auth-oauth2 on >password &* +hello +ping +sentinel|sentinels +sentinel|get-master-addr-by-name +subscribe +unsubscribe`.
+  Without `&*` and `+subscribe`, openvpn-auth-oauth2 starts without an error, but does not notice a failover.
 - Restrict network access to the server to the openvpn-auth-oauth2 instances.
 
 ### Shared Signals
