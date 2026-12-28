@@ -294,8 +294,12 @@ func (c *Client) SendCommand(ctx context.Context, cmd string, passthrough bool) 
 func (c *Client) sendCommandResponses(
 	ctx context.Context, cmd string, passthrough bool, responses int, precheck func() error,
 ) (string, error) {
-	if cmd == "\x00" || c.closed.Load() == 1 {
+	if cmd == "\x00" {
 		return "", nil
+	}
+
+	if c.closed.Load() == 1 {
+		return "", ErrConnectionTerminated
 	}
 
 	commandName := managementCommandForError(cmd, passthrough)

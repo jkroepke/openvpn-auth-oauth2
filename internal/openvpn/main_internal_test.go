@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
+	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/state"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseManagementInterfaceVersion(t *testing.T) {
@@ -216,6 +218,23 @@ func TestShutdownUnblocksSendCommand(t *testing.T) {
 	requireCommand(t, client, "waiting")
 	client.Shutdown(t.Context())
 	requireErrorIs(t, errCh, ErrConnectionTerminated)
+}
+
+// TestCommandsFailOnClosedConnection checks that a command that never reached
+// OpenVPN is not reported as successful.
+func TestCommandsFailOnClosedConnection(t *testing.T) {
+	t.Parallel()
+
+	client := newCommandTestClient()
+	client.closed.Store(1)
+
+	_, err := client.SendCommand(t.Context(), "version", false)
+	require.ErrorIs(t, err, ErrConnectionTerminated)
+
+	require.ErrorIs(t, client.KillClient(t.Context(), client.logger, 1), ErrConnectionTerminated)
+	require.ErrorIs(
+		t, client.AcceptClient(t.Context(), client.logger, state.ClientIdentifier{CID: 1, KID: 2}, "alice"), ErrConnectionTerminated,
+	)
 }
 
 func newCommandTestClient() *Client {
