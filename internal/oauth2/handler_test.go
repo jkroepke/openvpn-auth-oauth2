@@ -706,7 +706,7 @@ func TestHandler(t *testing.T) {
 			require.Equal(t, http.StatusFound, resp.StatusCode, suite.Logs())
 			require.NotEmpty(t, resp.Header.Get("Location"), "Location header is empty")
 			require.NotEmpty(t, resp.Header.Get("Set-Cookie"), "Set-Cookie header is empty")
-			require.Contains(t, resp.Header.Get("Set-Cookie"), "state=")
+			require.Contains(t, resp.Header.Get("Set-Cookie"), "state-")
 			require.Contains(t, resp.Header.Get("Set-Cookie"), "Path=/oauth2/")
 			require.Contains(t, resp.Header.Get("Set-Cookie"), "HttpOnly")
 			require.Contains(t, resp.Header.Get("Set-Cookie"), "Max-Age=185")
@@ -775,7 +775,7 @@ func TestHandler(t *testing.T) {
 			require.Contains(t, metricsOutput.String(), "openvpn_auth_oauth2_oauth2_code_exchange_duration_seconds_count 1\n")
 
 			require.NotEmpty(t, resp.Header.Get("Set-Cookie"))
-			require.Contains(t, resp.Header.Get("Set-Cookie"), "state=")
+			require.Contains(t, resp.Header.Get("Set-Cookie"), "state-")
 			require.Contains(t, resp.Header.Get("Set-Cookie"), "Path=/oauth2/")
 			require.Contains(t, resp.Header.Get("Set-Cookie"), "HttpOnly")
 			require.Contains(t, resp.Header.Get("Set-Cookie"), "Max-Age=0")

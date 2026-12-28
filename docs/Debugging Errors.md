@@ -28,6 +28,7 @@ I assume you are using a Chrome-based Browser.
 6. Then get the Network tab again.
     There is a request with `/oauth2/start` or just `start`.
     Click on Cookies and check if the response cookie is present.
+    Its name is `state-` followed by an ID, because each login has its own cookie.
     Example Screenshot:
     ![](./img/debugging-error-cookie-start.png)
 7. Then get the Network tab again.
