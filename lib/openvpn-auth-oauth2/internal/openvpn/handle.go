@@ -25,10 +25,23 @@ const (
 // OpenVPN has completed its initialization and the daemon is ready.
 // This function starts the management interface listener.
 //
+// OpenVPN triggers the event again after a SIGUSR1 restart without persist-tun.
+// The plugin stays loaded during such a restart, so the listener and the
+// connection of openvpn-auth-oauth2 are kept. An error here would stop OpenVPN.
+//
 // Returns:
-//   - c.OpenVPNPluginFuncSuccess if the listener starts successfully
+//   - c.OpenVPNPluginFuncSuccess if the listener starts successfully or already runs
 //   - c.OpenVPNPluginFuncError if the listener fails to start
 func (p *PluginHandle) handlePluginUp() c.OpenVPNPluginFuncStatus {
+	if p.managementClient.Listening() {
+		p.logger.InfoContext(
+			p.ctx, "listener is already running",
+			slog.Any("addr", p.listenSocketAddr),
+		)
+
+		return c.OpenVPNPluginFuncSuccess
+	}
+
 	if err := p.managementClient.Listen(p.ctx, p.listenSocketAddr); err != nil {
 		p.logger.ErrorContext(
 			p.ctx, "failed to start management client",

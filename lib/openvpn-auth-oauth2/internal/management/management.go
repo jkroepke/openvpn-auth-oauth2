@@ -248,6 +248,14 @@ func (s *Server) Listen(ctx context.Context, addr string) error {
 	return nil
 }
 
+// Listening reports whether the server has an open listener.
+func (s *Server) Listening() bool {
+	s.connectionMu.Lock()
+	defer s.connectionMu.Unlock()
+
+	return s.listenSocket != nil
+}
+
 func (s *Server) Close() {
 	s.connectionMu.Lock()
 	defer s.connectionMu.Unlock()
