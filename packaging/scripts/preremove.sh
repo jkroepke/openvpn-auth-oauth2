@@ -20,7 +20,7 @@ case $1 in
   fi
 
   systemctl stop openvpn-auth-oauth2.service || true
-  systemctl daemon-reload
-  systemctl reset-failed
+  systemctl daemon-reload || true
+  systemctl reset-failed || true
   ;;
 esac

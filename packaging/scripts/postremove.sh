@@ -17,7 +17,7 @@ case $1 in
     exit 0
   fi
 
-  systemctl daemon-reload
-  systemctl reset-failed
+  systemctl daemon-reload || true
+  systemctl reset-failed || true
   ;;
 esac
