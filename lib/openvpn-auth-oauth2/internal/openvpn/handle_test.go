@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -288,6 +289,28 @@ func TestHandleAuthUserPassVerifyKeepsClientIDOnRenegotiation(t *testing.T) {
 	content, err := os.ReadFile(authControlFile)
 	require.NoError(t, err)
 	require.NotEqual(t, "1", string(content), "the replaced authentication must not be accepted")
+}
+
+// TestHandleAuthUserPassVerifyWithoutSessionID covers OpenVPN servers without
+// auth-gen-token, which provide no session_id.
+//
+//nolint:paralleltest // handleAuthUserPassVerify increments the package-level clientIDCounter.
+func TestHandleAuthUserPassVerifyWithoutSessionID(t *testing.T) {
+	clientIDCounter.Store(0)
+	t.Cleanup(func() {
+		clientIDCounter.Store(0)
+	})
+
+	env := slices.DeleteFunc(validAuthUserPassVerifyEnv(), func(entry string) bool {
+		return strings.HasPrefix(entry, "session_id=")
+	})
+
+	handle, managementConn := newConnectedTestPluginHandle(t)
+	statusCh := startTestClientAuth(t, handle, managementConn, 1, env, &ClientContext{})
+
+	managementConn.SendMessagef(t, "client-auth-nt 1 0")
+	managementConn.ExpectMessage(t, "SUCCESS: client-auth command succeeded")
+	require.Equal(t, c.OpenVPNPluginFuncSuccess, <-statusCh)
 }
 
 // createOpenVPNFile creates an empty file at path, as OpenVPN does for
