@@ -51,7 +51,8 @@ optional claim.
 
 Provider data is normalized before CEL runs. For a generic OIDC provider,
 `user.groups` comes from `oauth2.groups-claim` and `user.roles` comes from the
-`roles` claim. For GitHub, organizations always populate `user.groups`, and
+`roles` claim. A claim that is a single string becomes a list with that one
+element. For GitHub, organizations always populate `user.groups`, and
 teams always populate `user.roles` in `org:slug` format. Google group validation
 populates `user.groups` with the configured groups that match the user.
 

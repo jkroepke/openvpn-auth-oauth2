@@ -135,6 +135,24 @@ func TestGetUser(t *testing.T) {
 			},
 		},
 		{
+			name: "single group and role as string",
+			conf: config.Defaults,
+			token: tokenWithClaims(
+				map[string]any{"groups": "group 1,a", "roles": "role1"},
+				idtoken.Claims{},
+			),
+			expected: types.UserInfo{Groups: []string{"group 1,a"}, Roles: []string{"role1"}},
+		},
+		{
+			name: "empty groups string",
+			conf: config.Defaults,
+			token: tokenWithClaims(
+				map[string]any{"groups": ""},
+				idtoken.Claims{},
+			),
+			expected: types.UserInfo{Groups: make([]string, 0)},
+		},
+		{
 			name: "invalid groups element",
 			conf: config.Defaults,
 			token: tokenWithClaims(
@@ -147,7 +165,7 @@ func TestGetUser(t *testing.T) {
 			name: "invalid roles type",
 			conf: config.Defaults,
 			token: tokenWithClaims(
-				map[string]any{"roles": "role1"},
+				map[string]any{"roles": map[string]any{"role1": true}},
 				idtoken.Claims{},
 			),
 			err: types.ErrInvalidClaimType,
