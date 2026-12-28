@@ -162,8 +162,8 @@ certificate must match the address that is dialed: the Sentinel address from the
 Sentinel returns. `redis://`, `rediss://` and `unix://` URLs work as well.
 The URL may contain a password. Like other secrets, it can be read from a file with the `file://` prefix.
 
-openvpn-auth-oauth2 connects to the server at startup and on every configuration reload, and stops if the server is unreachable.
-A configuration reload with an invalid URL is rejected and the running configuration stays active.
+openvpn-auth-oauth2 connects to the server at startup and stops if the server is unreachable.
+A configuration reload with an invalid URL or an unreachable server is rejected and the running configuration stays active.
 Later, if a request to the server fails or takes longer than 2 seconds, the client falls back to an interactive login.
 openvpn-auth-oauth2 never keeps a local copy of a stored token.
 

@@ -29,19 +29,15 @@ func TestNewTokenStorage(t *testing.T) {
 		return &conf
 	}
 
-	t.Run("memory keeps the reload data", func(t *testing.T) {
+	t.Run("memory", func(t *testing.T) {
 		t.Parallel()
 
-		dataMap := tokenstorage.DataMap{}
-
-		storage, err := newTokenStorage(newConfig(config.StorageTypeMemory, ""), dataMap)
+		storage, err := newTokenStorage(newConfig(config.StorageTypeMemory, ""))
 		require.NoError(t, err)
 
 		t.Cleanup(func() { require.NoError(t, storage.Close()) })
 
 		require.IsType(t, &tokenstorage.InMemory{}, storage)
-		require.NoError(t, storage.Set(context.Background(), "client", "token"))
-		assert.Len(t, dataMap, 1)
 	})
 
 	t.Run("valkey", func(t *testing.T) {
@@ -49,7 +45,7 @@ func TestNewTokenStorage(t *testing.T) {
 
 		server := miniredis.RunT(t)
 
-		storage, err := newTokenStorage(newConfig(config.StorageTypeValkey, server.Addr()), tokenstorage.DataMap{})
+		storage, err := newTokenStorage(newConfig(config.StorageTypeValkey, server.Addr()))
 		require.NoError(t, err)
 
 		t.Cleanup(func() { require.NoError(t, storage.Close()) })
@@ -67,7 +63,7 @@ func TestNewTokenStorage(t *testing.T) {
 		addr := server.Addr()
 		server.Close()
 
-		_, err := newTokenStorage(newConfig(config.StorageTypeValkey, addr), tokenstorage.DataMap{})
+		_, err := newTokenStorage(newConfig(config.StorageTypeValkey, addr))
 		require.Error(t, err)
 	})
 }

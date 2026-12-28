@@ -59,10 +59,14 @@ When running outside systemd, the default format remains `console`.
 Send `SIGUSR1` to reload the configuration without restarting the process. The
 packaged systemd unit does this on `systemctl reload openvpn-auth-oauth2`.
 
-openvpn-auth-oauth2 parses and validates the new configuration before it stops
-the running services. If the new configuration is invalid, it logs the error and
-keeps running with the current configuration. Refresh tokens stored in memory
-survive the reload.
+openvpn-auth-oauth2 parses and validates the new configuration and contacts the
+identity provider before it stops the running services. If the new configuration
+is invalid or the identity provider can't be reached, it logs the error and keeps
+running with the current configuration. Refresh tokens stored in memory survive
+the reload.
+
+A listen address or an OpenVPN management interface that can't be used is only
+noticed after the running services stopped, and openvpn-auth-oauth2 exits then.
 
 `SIGHUP` only reloads the TLS certificate of the [HTTPS listener](HTTPS%20Listener).
 
