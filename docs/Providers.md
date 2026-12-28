@@ -234,14 +234,15 @@ To avoid this, you can set `oauth2.refresh.validate-user` to `false`. Read more 
 
 ### Configuration
 
-Set the following variables in your `openvpn-auth-oauth2` configuration file:
+Set the following variables in your `openvpn-auth-oauth2` configuration file. Keycloak 16 and older, and servers with
+`http-relative-path=/auth`, need `/auth` before `/realms` in the issuer.
 
 <table>
 <thead><tr><td>env/sysconfig configuration</td></tr></thead>
 <tbody><tr><td>
 
 ```ini
-OPENVPN_AUTH_OAUTH2_OAUTH2_ISSUER=https://<keycloak-domain>/auth/realms/<realm-name>
+OPENVPN_AUTH_OAUTH2_OAUTH2_ISSUER=https://<keycloak-domain>/realms/<realm-name>
 OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_ID=<client_id>
 OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_SECRET=<client_secret>
 # The scopes openid profile are required, but configured by default.
@@ -254,7 +255,7 @@ OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_SECRET=<client_secret>
 
 ```yaml
 oauth2:
-  issuer: "https://<keycloak-domain>/auth/realms/<realm-name>"
+  issuer: "https://<keycloak-domain>/realms/<realm-name>"
   client:
     id: "<client_id>"
     secret: "<client_secret>"
@@ -370,6 +371,14 @@ Supported apps:
 
 If you are using Self-Managed GitLab, your instance must have enabled HTTPS.
 
+### Restrict who can sign in
+
+A GitLab application does not limit who can sign in, not even a group owned one. Without `oauth2.validate.groups` or
+`oauth2.validate.expression`, every GitLab.com account can sign in, or every account of your Self-Managed GitLab.
+
+Set `oauth2.validate.groups` to the full path of a group. Members of a parent group also belong to its subgroups.
+`oauth2.user-info` must be `true`, because GitLab returns these groups only from the UserInfo endpoint.
+
 ### Configuration
 
 <table>
@@ -377,11 +386,12 @@ If you are using Self-Managed GitLab, your instance must have enabled HTTPS.
 <tbody><tr><td>
 
 ```ini
-OPENVPN_AUTH_OAUTH2_OAUTH2_ISSUER=https://gitlab.com/
+OPENVPN_AUTH_OAUTH2_OAUTH2_ISSUER=https://gitlab.com
 OPENVPN_AUTH_OAUTH2_OAUTH2_SCOPES=openid profile email
 OPENVPN_AUTH_OAUTH2_OAUTH2_USER_INFO=true
 OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_ID=<client_id>
 OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_SECRET=<client_secret>
+OPENVPN_AUTH_OAUTH2_OAUTH2_VALIDATE_GROUPS=your-group/your-subgroup
 ```
 </td></tr></tbody>
 <thead><tr><td>yaml configuration</td></tr></thead>
@@ -389,7 +399,7 @@ OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_SECRET=<client_secret>
 
 ```yaml
 oauth2:
-  issuer: "https://gitlab.com/"
+  issuer: "https://gitlab.com"
   scopes:
     - "openid"
     - "profile"
@@ -398,6 +408,9 @@ oauth2:
     id: "<client_id>"
     secret: "<client_secret>"
   user-info: true
+  validate:
+    groups:
+      - "your-group/your-subgroup"
 ```
 </td></tr></tbody>
 </table>
@@ -409,6 +422,12 @@ oauth2:
 
 <details>
 <summary>Expand</summary>
+
+### Caveats
+
+Every DigitalOcean account can sign in. DigitalOcean returns neither an ID token nor UserInfo, so openvpn-auth-oauth2
+does not know who signed in and can't check the user. `oauth2.validate.groups` denies every user. Without client
+certificates that OpenVPN verifies, this setup does not protect your VPN.
 
 ### Register an application in Digitalocean
 
@@ -549,7 +568,6 @@ OPENVPN_AUTH_OAUTH2_OAUTH2_CLIENT_SECRET=<client_secret>
 
 ```yaml
 oauth2:
-  provider: "authentik"
   issuer: "https://auth.example.com/application/o/openvpn-oauth2/"
   client:
     id: "<client_id>"
