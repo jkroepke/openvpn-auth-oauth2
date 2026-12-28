@@ -37,6 +37,7 @@ extern int openvpn_plugin_func_v3(
 import "C"
 
 import (
+	"runtime"
 	"runtime/debug"
 )
 
@@ -44,6 +45,13 @@ import (
 // Because this plugin runs inside the OpenVPN server process, a bounded
 // heap prevents the Go GC from consuming too much of the host's memory.
 const memoryLimit int64 = 256 * 1024 * 1024
+
+// maxProcs is the maximum number of threads that run Go code at the same time.
+// The OpenVPN server units of the distributions set LimitNPROC=10, which counts
+// threads once OpenVPN has switched to an unprivileged user. If the Go runtime
+// can't start a thread, it aborts the whole OpenVPN process. By default, the
+// runtime starts more threads the more CPU cores the host has.
+const maxProcs = 2
 
 // main function as required by Go for building a shared library.
 func main() {
@@ -55,4 +63,8 @@ func main() {
 //nolint:gochecknoinits
 func init() {
 	debug.SetMemoryLimit(memoryLimit)
+
+	if runtime.GOMAXPROCS(0) > maxProcs {
+		runtime.GOMAXPROCS(maxProcs)
+	}
 }

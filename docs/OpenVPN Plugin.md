@@ -165,6 +165,20 @@ OpenVPN's `hand-window` at its default of 60 seconds or higher. OpenVPN uses
 half of `reneg-sec` instead when that is shorter, so also keep `reneg-sec` at
 80 seconds or higher (the default is 3600).
 
+> [!IMPORTANT]
+> If the OpenVPN configuration contains `user`, for example `user nobody`, raise
+> the thread limit of the OpenVPN unit. The packaged units often set
+> `LimitNPROC=10`. This limit counts the threads of all processes of that user,
+> and OpenVPN stops if the plugin can't start a thread.
+>
+> Run `sudo systemctl edit openvpn-server@server`, add these lines, and restart
+> OpenVPN:
+>
+> ```ini
+> [Service]
+> LimitNPROC=infinity
+> ```
+
 Restart the applicable OpenVPN server unit after changing its configuration.
 
 ## 4. Configure openvpn-auth-oauth2
