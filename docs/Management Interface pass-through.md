@@ -17,7 +17,7 @@ You can configure the pass-through feature  using the following options:
 ```bash
 openvpn-auth-oauth2 \
   --openvpn.pass-through.enabled=true \
-  --openvpn.pass-through.address=unix:///run/openvpn/pass-through.sock  \
+  --openvpn.pass-through.address=unix:///run/openvpn-auth-oauth2/pass-through.sock  \
   # --openvpn.pass-through.password=secret # optional
   # --openvpn.pass-through.socket-group=openvpn-auth-oauth2 # optional
   # --openvpn.pass-through.socket-mode=0660 # optional
@@ -28,7 +28,7 @@ openvpn-auth-oauth2 \
 
 ```ini
 OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_ENABLED=true
-OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_ADDRESS=unix:///run/openvpn/pass-through.sock
+OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_ADDRESS=unix:///run/openvpn-auth-oauth2/pass-through.sock
 # OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_PASSWORD=secret
 # OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_SOCKET_GROUP=openvpn-auth-oauth2
 # OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_SOCKET_MODE=0660
@@ -41,13 +41,37 @@ OPENVPN_AUTH_OAUTH2_OPENVPN_PASS_THROUGH_ADDRESS=unix:///run/openvpn/pass-throug
 openvpn:
   pass-through:
     enabled: true
-    address: "unix:///run/openvpn/pass-through.sock"
+    address: "unix:///run/openvpn-auth-oauth2/pass-through.sock"
     #password: "secret" # optional
     #socket-group: "openvpn-auth-oauth2" # optional
     #socket-mode: "0660" # optional
 ```
 </td></tr></tbody>
 </table>
+
+### Socket path and group with the packaged systemd unit
+
+The packaged systemd unit runs openvpn-auth-oauth2 as an unprivileged user. It can create the socket in
+`/run/openvpn-auth-oauth2`, but usually not in `/run/openvpn`, which belongs to root.
+
+`openvpn.pass-through.socket-group` needs two more permissions, otherwise openvpn-auth-oauth2 stops with a `chown` error.
+Create a new file `/etc/systemd/system/openvpn-auth-oauth2.service.d/pass-through.conf` with the following content:
+
+```ini
+[Service]
+PrivateUsers=false
+SystemCallFilter=@chown
+```
+
+Then, run the following commands:
+
+```bash
+systemctl daemon-reload
+systemctl restart openvpn-auth-oauth2
+```
+
+The unit is already a member of the group `openvpn-auth-oauth2`. To use another group, add it to the same file,
+for example `SupplementaryGroups=vpn-admins`.
 
 ## Command Forwarding
 

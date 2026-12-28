@@ -72,7 +72,7 @@
 #  enforce-unique-user: false # (requires OpenVPN 2.7 server and override-username)
 #  override-username: false # (requires OpenVPN 2.7 server)
 #  pass-through:
-#    address: "unix:///run/openvpn/pass-through.sock"
+#    address: "unix:///run/openvpn-auth-oauth2/pass-through.sock"
 #    enabled: false
 #    password: ""
 #    socket-group: ""
