@@ -30,7 +30,7 @@ type revocationSuite struct {
 	user     sessionregistry.Identity
 }
 
-func newRevocationSuite(t *testing.T, validateUser, useSessionID bool) *revocationSuite {
+func newRevocationSuite(t *testing.T, validateUser, useSessionID bool, options ...func(*config.Config)) *revocationSuite {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -43,6 +43,10 @@ func newRevocationSuite(t *testing.T, validateUser, useSessionID bool) *revocati
 	conf.OAuth2.Refresh.ValidateUser = validateUser
 	conf.OAuth2.Refresh.UseSessionID = useSessionID
 	conf.SSF.UserLevelRevocation = true
+
+	for _, option := range options {
+		option(&conf)
+	}
 
 	suite := testsuite.New(&conf)
 	errOpenVPNClientCh := suite.SetupMockEnvironment(ctx, t, nil)
@@ -372,4 +376,32 @@ func TestSSFSessionRevocation(t *testing.T) {
 	}, 5*time.Second, 10*time.Millisecond)
 
 	assert.Equal(t, 0, suite.GetSessionRegistry().Len())
+}
+
+// TestLogWithoutClientAddress checks that log.vpn-client-ip=false keeps the
+// address of the VPN client out of the log attributes, also if the sign-in link
+// carries it for http.check.ipaddr.
+func TestLogWithoutClientAddress(t *testing.T) {
+	t.Parallel()
+
+	for _, logAddress := range []bool{true, false} {
+		t.Run(strconv.FormatBool(logAddress), func(t *testing.T) {
+			t.Parallel()
+
+			suite := newRevocationSuite(t, false, false, func(conf *config.Config) {
+				conf.Log.VPNClientIP = logAddress
+				conf.HTTP.Check.IPAddr = true
+			})
+
+			authURL := suite.connect(t, 1, 2, "Initial")
+			status := suite.login(t, authURL, func() {
+				suite.ExpectMessage(t, "client-auth-nt 1 2")
+				suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+			})
+			require.Equal(t, http.StatusOK, status)
+
+			assert.Contains(t, suite.Logs(), "initialize authorization via oauth2")
+			assert.Equal(t, logAddress, strings.Contains(suite.Logs(), " ip="), suite.Logs())
+		})
+	}
 }

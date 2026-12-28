@@ -25,7 +25,8 @@ func (benchmarkResponseWriter) WriteHeader(_ int) {}
 
 func BenchmarkCreateSessionLogger(b *testing.B) {
 	// Exercise a real handler that retains attributes; DiscardHandler intentionally drops them.
-	client := Client{logger: slog.New(slog.NewTextHandler(io.Discard, nil))} //nolint:sloglint
+	conf := config.Defaults
+	client := Client{conf: &conf, logger: slog.New(slog.NewTextHandler(io.Discard, nil))} //nolint:sloglint
 	session := state.State{
 		Client: state.ClientIdentifier{
 			CID:        1,

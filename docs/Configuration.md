@@ -112,7 +112,7 @@ Usage of openvpn-auth-oauth2:
   --log.level value
         log level. Can be one of: debug, info, warn, error (env: OPENVPN_AUTH_OAUTH2_LOG_LEVEL) (default INFO)
   --log.vpn-client-ip
-        log IP of VPN client. Useful to have an identifier between OpenVPN and openvpn-auth-oauth2. (env: OPENVPN_AUTH_OAUTH2_LOG_VPN_CLIENT_IP) (default true)
+        log IP of VPN client. Useful to have an identifier between OpenVPN and openvpn-auth-oauth2. Without it, the IP still appears in the message of a failed http.check.ipaddr and in the debug log. (env: OPENVPN_AUTH_OAUTH2_LOG_VPN_CLIENT_IP) (default true)
   --oauth2.auth-style value
         Auth style represents how requests for tokens are authenticated to the server. Possible values: auto, params, header. See https://pkg.go.dev/golang.org/x/oauth2#AuthStyle (env: OPENVPN_AUTH_OAUTH2_OAUTH2_AUTH_STYLE) (default params)
   --oauth2.authorize-params string
