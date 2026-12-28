@@ -218,7 +218,7 @@ func TestReload(t *testing.T) {
 	require.NoError(t, httpReadyConn.Close())
 
 	msg = strings.Join([]string{
-		">CLIENT:CONNECT,0,2",
+		">CLIENT:REAUTH,0,2",
 		">CLIENT:ENV,n_clients=0",
 		">CLIENT:ENV,password=",
 		">CLIENT:ENV,untrusted_port=17016",
@@ -271,6 +271,17 @@ func TestReload(t *testing.T) {
 
 	response := managementConn.ReadLine(t)
 	require.Equal(t, "client-auth 0 2", response, buf.String())
+
+	for response != "END" {
+		response = managementConn.ReadLine(t)
+	}
+
+	managementConn.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+
+	// OpenVPN gave the client ID to another client, and the daemon missed the disconnect.
+	managementConn.SendMessagef(t, strings.Replace(msg, ">CLIENT:REAUTH,0,2", ">CLIENT:CONNECT,0,3", 1)+"\r\n")
+
+	require.Contains(t, managementConn.ReadLine(t), "client-pending-auth 0 3 ", buf.String())
 	managementConn.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
 
 	// Stop the daemon before the cleanups close the management connection.

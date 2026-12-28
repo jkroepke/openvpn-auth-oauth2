@@ -4,7 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http/httptest"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/config"
@@ -201,7 +204,7 @@ func TestAcceptOAuth2ClientRegistersAndStoresIdentity(t *testing.T) {
 	assert.Equal(t, internalRefreshToken{Identity: identity, Username: "alice", ClientConfigNames: []string{"profile"}}, token)
 
 	// A silent re-authentication restores the identity without a provider round trip.
-	result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 1})
+	result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 1, Reason: "REAUTH"})
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, identity, result.Identity)
@@ -267,7 +270,7 @@ func TestRefreshClientAuthProviderTokenKeepsIdentity(t *testing.T) {
 
 			client := Client{conf: &conf, storage: storage, provider: &refreshProvider{tokens: tc.refreshed}}
 
-			result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7, CommonName: "alice"})
+			result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7, CommonName: "alice", Reason: "REAUTH"})
 			require.NoError(t, err)
 			require.True(t, ok)
 			assert.Equal(t, tc.expected, result.Identity)
@@ -376,4 +379,119 @@ func TestRevokeRefreshState(t *testing.T) {
 			}
 		})
 	}
+}
+
+// slowRevocationProvider is a [refreshProvider] whose token revocation does not
+// return before its context ends.
+type slowRevocationProvider struct {
+	refreshProvider
+
+	revoked chan string
+	release chan struct{}
+}
+
+func (p *slowRevocationProvider) RevokeRefreshToken(ctx context.Context, _ rp.RelyingParty, refreshToken string) error {
+	select {
+	case <-p.release:
+		p.revoked <- refreshToken
+
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func TestClientDisconnectDoesNotWaitForTheProvider(t *testing.T) {
+	t.Parallel()
+
+	conf := config.Defaults
+	conf.OAuth2.Refresh.Enabled = true
+	conf.OAuth2.Refresh.ValidateUser = true
+
+	storage := newInMemoryStorage(t)
+	require.NoError(t, storage.Set(t.Context(), "7", "refresh-1"))
+
+	provider := &slowRevocationProvider{revoked: make(chan string, 1), release: make(chan struct{})}
+	client := Client{conf: &conf, storage: storage, provider: provider, revocations: make(chan struct{}, 1)}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		client.ClientDisconnect(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7})
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for ClientDisconnect")
+	}
+
+	_, err := storage.Get(t.Context(), "7")
+	require.ErrorIs(t, err, tokenstorage.ErrNotExists)
+
+	// The revocation goes on after the event was handled.
+	cancel()
+	close(provider.release)
+
+	select {
+	case refreshToken := <-provider.revoked:
+		require.Equal(t, "refresh-1", refreshToken)
+	case <-time.After(5 * time.Second):
+		t.Fatal("timeout waiting for the revocation")
+	}
+}
+
+// countingRevocationProvider is a [refreshProvider] that counts the token
+// revocations running at the same time.
+type countingRevocationProvider struct {
+	refreshProvider
+
+	running atomic.Int32
+	total   atomic.Int32
+	release chan struct{}
+}
+
+func (p *countingRevocationProvider) RevokeRefreshToken(context.Context, rp.RelyingParty, string) error {
+	p.running.Add(1)
+	defer p.running.Add(-1)
+
+	p.total.Add(1)
+	<-p.release
+
+	return nil
+}
+
+func TestClientDisconnectLimitsParallelRevocations(t *testing.T) {
+	t.Parallel()
+
+	const clients = 3 * maxParallelRevocations
+
+	conf := config.Defaults
+	conf.OAuth2.Refresh.Enabled = true
+	conf.OAuth2.Refresh.ValidateUser = true
+
+	storage := newInMemoryStorage(t)
+
+	synctest.Test(t, func(t *testing.T) {
+		provider := &countingRevocationProvider{release: make(chan struct{})}
+		client := Client{
+			conf: &conf, storage: storage, provider: provider,
+			revocations: make(chan struct{}, maxParallelRevocations),
+		}
+
+		for cid := range uint64(clients) {
+			require.NoError(t, storage.Set(t.Context(), strconv.FormatUint(cid, 10), "refresh"))
+			client.ClientDisconnect(t.Context(), slog.New(slog.DiscardHandler), connection.Client{CID: cid})
+		}
+
+		synctest.Wait()
+		require.EqualValues(t, maxParallelRevocations, provider.running.Load())
+
+		close(provider.release)
+		synctest.Wait()
+		require.EqualValues(t, clients, provider.total.Load())
+	})
 }

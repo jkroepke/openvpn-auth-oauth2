@@ -34,6 +34,7 @@ func New(
 	}
 
 	client := &Client{
+		revocations:     make(chan struct{}, maxParallelRevocations),
 		storage:         tokenStorage,
 		openvpn:         openvpn,
 		conf:            conf,

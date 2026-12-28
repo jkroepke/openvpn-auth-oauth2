@@ -27,7 +27,7 @@ func TestRefreshClientAuthInternalTokenRestoresClientConfigNames(t *testing.T) {
 	require.NoError(t, storage.Set(ctx, "7", internalToken))
 
 	client := Client{conf: &conf, storage: storage}
-	result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7})
+	result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7, Reason: "REAUTH"})
 
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -48,7 +48,7 @@ func TestRefreshClientAuthInternalTokenKeepsLegacyEmptyToken(t *testing.T) {
 	require.NoError(t, storage.Set(ctx, "7", types.EmptyToken))
 
 	client := Client{conf: &conf, storage: storage}
-	result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7})
+	result, ok, err := client.RefreshClientAuth(ctx, slog.New(slog.DiscardHandler), connection.Client{CID: 7, Reason: "REAUTH"})
 
 	require.NoError(t, err)
 	require.True(t, ok)
@@ -75,7 +75,7 @@ func TestRefreshClientAuthInternalTokenKeepsLegacyClientConfigToken(t *testing.T
 	result, ok, err := client.RefreshClientAuth(
 		ctx,
 		slog.New(slog.DiscardHandler),
-		connection.Client{CID: 7},
+		connection.Client{CID: 7, Reason: "REAUTH"},
 	)
 
 	require.NoError(t, err)
@@ -105,7 +105,7 @@ func TestRefreshClientAuthInternalTokenWithoutUsernameFallsBackToInteractiveAuth
 	result, ok, err := client.RefreshClientAuth(
 		ctx,
 		slog.New(slog.DiscardHandler),
-		connection.Client{CID: 7},
+		connection.Client{CID: 7, Reason: "REAUTH"},
 	)
 
 	require.NoError(t, err)
