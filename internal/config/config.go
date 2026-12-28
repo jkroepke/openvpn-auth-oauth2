@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	configArgument            = "--config"
+	configArgument            = "config"
 	environmentVariablePrefix = "OPENVPN_AUTH_OAUTH2_"
 	versionArgument           = "version"
 )
@@ -112,7 +112,7 @@ func (c *Config) newFlagSet(writer io.Writer) *flag.FlagSet {
 	}
 
 	flagSet.String(
-		"config",
+		configArgument,
 		"",
 		"path to one .yaml config file",
 	)
@@ -201,18 +201,24 @@ func lookupConfigArgument(args []string) string {
 			return arg
 		}
 
-		if configFile, ok := strings.CutPrefix(arg, configArgument+"="); ok {
+		// The flag package accepts flags with one or two dashes.
+		name, configFile, hasValue := splitFlagArgument(arg)
+		if name != configArgument {
+			continue
+		}
+
+		if hasValue {
 			return configFile
 		}
 
-		readConfigPath = arg == configArgument
+		readConfigPath = true
 	}
 
 	if readConfigPath {
 		return ""
 	}
 
-	return os.Getenv(getEnvironmentVariableByFlagName("config"))
+	return os.Getenv(getEnvironmentVariableByFlagName(configArgument))
 }
 
 func applyEnvironment(flagSet *flag.FlagSet) error {
@@ -329,7 +335,7 @@ func setEnvironmentValue(configurationFlag *flag.Flag, name, value string) error
 // It replaces all dots and dashes with underscores.
 // It also converts the flag name to uppercase.
 func getEnvironmentVariableByFlagName(flagName string) string {
-	if flagName == "config" {
+	if flagName == configArgument {
 		return environmentVariablePrefix + "CONFIG_FILE"
 	}
 
