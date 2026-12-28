@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -572,4 +573,27 @@ func BenchmarkRoundTrip(b *testing.B) {
 		encrypted, _ := cipher.EncryptBytes(plainText)
 		_, _ = cipher.DecryptBytes(encrypted)
 	}
+}
+
+func TestDecryptStringWithTimeSizeLimit(t *testing.T) {
+	t.Parallel()
+
+	cipher, err := crypto.New("test-key")
+	require.NoError(t, err)
+
+	// A profile selector token with many profiles.
+	plainText := bytes.Repeat([]byte("a"), 100<<10)
+
+	encrypted, err := cipher.EncryptStringWithTime(plainText, nil)
+	require.NoError(t, err)
+
+	decrypted, err := cipher.DecryptStringWithTime(encrypted, nil)
+	require.NoError(t, err)
+	require.Equal(t, plainText, decrypted)
+
+	_, err = cipher.DecryptBytesWithTime([]byte(encrypted), nil)
+	require.ErrorIs(t, err, crypto.ErrInvalid)
+
+	_, err = cipher.DecryptStringWithTime(strings.Repeat("a", 512<<10+1), nil)
+	require.ErrorIs(t, err, crypto.ErrInvalid)
 }

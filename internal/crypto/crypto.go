@@ -19,6 +19,10 @@ import (
 )
 
 const (
+	// maxTokenSize and maxLargeTokenSize limit the encoded size of a timed token.
+	maxTokenSize      = 4096
+	maxLargeTokenSize = 512 << 10
+
 	aes256KeySize          = 32
 	aesGCMNonceSize        = 12
 	aesGCMTagSize          = 16
@@ -261,10 +265,12 @@ func (c *Cipher) DecryptBytesWithTime(encryptedBase64, additionalData []byte) ([
 }
 
 // DecryptStringWithTime decodes, authenticates, decrypts, and validates
-// the timestamp on raw URL-base64 string input.
+// the timestamp on raw URL-base64 string input. Unlike the other functions, it
+// accepts up to 512 KiB, because a profile selector token holds the names of all
+// profiles the user can choose from.
 func (c *Cipher) DecryptStringWithTime(encryptedBase64 string, additionalData []byte) ([]byte, error) {
-	if err := checkTokenSize(len(encryptedBase64)); err != nil {
-		return nil, err
+	if len(encryptedBase64) > maxLargeTokenSize {
+		return nil, fmt.Errorf("%w: token too large", ErrInvalid)
 	}
 
 	encrypted, err := base64.RawURLEncoding.DecodeString(encryptedBase64)
@@ -427,7 +433,7 @@ func (c *Cipher) putScratch(scratch *pooledScratch) {
 
 // checkTokenSize rejects unreasonably large encoded payloads before allocating decode buffers.
 func checkTokenSize(encodedLength int) error {
-	if encodedLength > 4096 {
+	if encodedLength > maxTokenSize {
 		return fmt.Errorf("%w: token too large", ErrInvalid)
 	}
 
