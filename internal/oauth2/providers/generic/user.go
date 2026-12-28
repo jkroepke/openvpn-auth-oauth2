@@ -9,9 +9,19 @@ import (
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/internal/oauth2/types"
 )
 
+// userInfoGroupsField is the UserInfo response field read into [types.UserInfo.Groups].
+const userInfoGroupsField = "groups"
+
 // GetUser normalizes user data from UserInfo and ID token claims.
 func (p Provider) GetUser(ctx context.Context, logger *slog.Logger, tokens *idtoken.IDToken, userinfo *types.UserInfo) (types.UserInfo, error) {
 	user := userFromUserInfo(userinfo)
+
+	// UserInfo has no other groups field. If oauth2.groups-claim names another
+	// claim, these groups must not stand in for it, not even if it is missing:
+	// providers omit the claim for users without any group.
+	if p.Conf.OAuth2.GroupsClaim != userInfoGroupsField {
+		user.Groups = nil
+	}
 
 	if tokens == nil {
 		return user, nil
