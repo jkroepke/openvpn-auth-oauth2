@@ -88,7 +88,25 @@ func validateOpenVPNConfig(mode int, conf *Config) error {
 		return errors.New("openvpn.addr: invalid URL. only tcp://addr or unix://addr scheme supported")
 	}
 
-	return validateOpenVPNPassword(conf.OpenVPN.Password.String())
+	if err := validateOpenVPNPassword(conf.OpenVPN.Password.String()); err != nil {
+		return err
+	}
+
+	return validateOpenVPNTimeouts(conf)
+}
+
+// validateOpenVPNTimeouts rejects timeouts that let every login fail.
+func validateOpenVPNTimeouts(conf *Config) error {
+	// OpenVPN takes this timeout in whole seconds.
+	if conf.OpenVPN.AuthPendingTimeout < time.Second {
+		return errors.New("openvpn.auth-pending-timeout must be at least 1s")
+	}
+
+	if conf.OpenVPN.CommandTimeout <= 0 {
+		return errors.New("openvpn.command-timeout must be greater than 0")
+	}
+
+	return nil
 }
 
 // OpenVPNManagementLineLimit is the longest line, in bytes without the CR LF,
@@ -120,12 +138,8 @@ func validateHTTPConfig(conf *Config) error {
 		return fmt.Errorf("http.secret %w", err)
 	}
 
-	if conf.HTTP.BaseURL.IsEmpty() {
-		return fmt.Errorf("http.baseurl is %w", ErrRequired)
-	}
-
-	if err := validateURL(conf.HTTP.BaseURL); err != nil {
-		return fmt.Errorf("http.baseurl: %w", err)
+	if err := validateBaseURL(conf.HTTP.BaseURL); err != nil {
+		return err
 	}
 
 	if conf.HTTP.EnableProxyHeaders {
@@ -147,6 +161,24 @@ func validateHTTPConfig(conf *Config) error {
 		"errorID": "",
 	}); err != nil {
 		return fmt.Errorf("invalid rendering http.template: %w", err)
+	}
+
+	return nil
+}
+
+// validateBaseURL validates http.baseurl.
+func validateBaseURL(baseURL types.URL) error {
+	if baseURL.IsEmpty() {
+		return fmt.Errorf("http.baseurl is %w", ErrRequired)
+	}
+
+	if err := validateURL(baseURL); err != nil {
+		return fmt.Errorf("http.baseurl: %w", err)
+	}
+
+	// Paths are appended to the base URL, for example for the sign-in link.
+	if baseURL.RawQuery != "" || baseURL.Fragment != "" {
+		return errors.New("http.baseurl must not have a query or a fragment")
 	}
 
 	return nil
