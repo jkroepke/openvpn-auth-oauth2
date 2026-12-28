@@ -33,6 +33,12 @@ func (p Provider) GetRefreshToken(tokens *idtoken.IDToken) (string, error) {
 // refresh tokens.
 func (p Provider) Refresh(ctx context.Context, relyingParty rp.RelyingParty, refreshToken string) (*idtoken.IDToken, error) {
 	tokens, err := rp.RefreshTokens[*idtoken.Claims](ctx, relyingParty, refreshToken, "", "")
+	if isInvalidClient(err) {
+		if basicAuth, ok := withBasicAuth(relyingParty); ok {
+			tokens, err = rp.RefreshTokens[*idtoken.Claims](ctx, basicAuth, refreshToken, "", "")
+		}
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("error from token exchange via refresh token: %w", err)
 	}
@@ -43,7 +49,16 @@ func (p Provider) Refresh(ctx context.Context, relyingParty rp.RelyingParty, ref
 // RevokeRefreshToken revokes a refresh token when the relying party supports token revocation.
 func (p Provider) RevokeRefreshToken(ctx context.Context, relyingParty rp.RelyingParty, refreshToken string) error {
 	err := rp.RevokeToken(ctx, relyingParty, refreshToken, "refresh_token")
-	if err != nil && !errors.Is(err, rp.ErrRelyingPartyNotSupportRevokeCaller) {
+	if err == nil || errors.Is(err, rp.ErrRelyingPartyNotSupportRevokeCaller) {
+		return nil
+	}
+
+	// The library does not say why the provider refused the revocation.
+	if basicAuth, ok := withBasicAuth(relyingParty); ok {
+		err = rp.RevokeToken(ctx, basicAuth, refreshToken, "refresh_token")
+	}
+
+	if err != nil {
 		return fmt.Errorf("error revoke refresh token: %w", err)
 	}
 
