@@ -19,8 +19,9 @@ SupplementaryGroups=openvpn-auth-oauth2
 
 ExecStart=/usr/bin/openvpn-auth-oauth2 --config ${OPENVPN_AUTH_OAUTH2_CONFIG_FILE}
 NoExecPaths=/
-ExecPaths=/usr/bin/openvpn-auth-oauth2 /usr/bin/env /usr/bin/kill
-ExecReload=/usr/bin/env kill -USR1 $MAINPID
+ExecPaths=/usr/bin/openvpn-auth-oauth2
+# "+" runs only this command outside the sandbox, where NoExecPaths= blocks the libraries it needs.
+ExecReload=+/usr/bin/env kill -USR1 $MAINPID
 Environment=OPENVPN_AUTH_OAUTH2_CONFIG_FILE=/etc/openvpn-auth-oauth2/config.yaml
 Environment=OPENVPN_AUTH_OAUTH2_LOG_FORMAT=syslog
 EnvironmentFile=-/etc/sysconfig/openvpn-auth-oauth2
