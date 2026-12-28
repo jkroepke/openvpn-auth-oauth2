@@ -342,7 +342,8 @@ oauth2:
     id: "<client_id>"
     secret: "<client_secret>"
   validate:
-    groups: "your_github_org_name"
+    groups:
+      - "your_github_org_name"
 ```
 </td></tr></tbody>
 </table>
@@ -442,7 +443,7 @@ oauth2:
   client:
     id: "<client_id>"
     secret: "<client_secret>"
-  endpoints:
+  endpoint:
     token: "https://cloud.digitalocean.com/v1/oauth/token"
     auth: "https://cloud.digitalocean.com/v1/oauth/authorize"
 ```
