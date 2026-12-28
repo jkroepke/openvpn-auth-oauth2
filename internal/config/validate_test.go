@@ -90,7 +90,9 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"invalid rendering http.template: template: index.gohtml:1:3: executing \"index.gohtml\" at <slice .invalid.error 1 2>: error calling slice: slice of untyped nil",
@@ -138,7 +140,9 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"http.secret requires a length of 16, 24 or 32",
@@ -156,7 +160,9 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"http.baseurl: invalid URL. only http:// or https:// scheme supported",
@@ -192,8 +198,10 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr:     types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
-					Password: types.Secret(strings.Repeat("a", 769)),
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
+					Password:           types.Secret(strings.Repeat("a", 769)),
 				},
 			},
 			"openvpn.password must not be longer than 768 bytes",
@@ -211,8 +219,10 @@ func TestValidate(t *testing.T) {
 					Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr:     types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
-					Password: types.Secret("pass\x01word"),
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
+					Password:           types.Secret("pass\x01word"),
 				},
 			},
 			"openvpn.password must not contain control characters",
@@ -237,7 +247,9 @@ func TestValidate(t *testing.T) {
 				},
 				Storage: config.Storage{Type: "valkey"},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"storage.valkey.url is required when storage.type is valkey",
@@ -261,7 +273,9 @@ func TestValidate(t *testing.T) {
 				},
 				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "valkey://localhost"}},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"oauth2.refresh.use-session-id is required when storage.type is valkey",
@@ -285,7 +299,9 @@ func TestValidate(t *testing.T) {
 				},
 				Storage: config.Storage{Type: "redis"},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"storage.type: invalid value \"redis\", possible values: memory, valkey",
@@ -310,7 +326,9 @@ func TestValidate(t *testing.T) {
 				},
 				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "http://user:secret@localhost"}},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"storage.valkey.url: invalid valkey url",
@@ -335,7 +353,9 @@ func TestValidate(t *testing.T) {
 				},
 				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "valkey://localhost"}},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"oauth2.refresh.expires must be at least 5m0s",
@@ -360,7 +380,9 @@ func TestValidate(t *testing.T) {
 				},
 				Storage: config.Storage{Type: "valkey", Valkey: config.StorageValkey{URL: "valkeys://user:secret@localhost:6379/0?master_set=main"}},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"",
@@ -382,7 +404,9 @@ func TestValidate(t *testing.T) {
 					},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"oauth2.refresh.secret requires a length of 16, 24 or 32",
@@ -440,7 +464,9 @@ func TestValidate(t *testing.T) {
 					},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"",
@@ -469,7 +495,9 @@ func TestValidate(t *testing.T) {
 					},
 				},
 				OpenVPN: config.OpenVPN{
-					Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+					AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+					CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 				},
 			},
 			"oauth2.userinfo: cannot be used if oauth2.endpoint.auth and oauth2.endpoint.token is set",
@@ -536,7 +564,9 @@ func validConfig() config.Config {
 			Issuer: types.URL{URL: &url.URL{Scheme: "http", Host: "localhost"}},
 		},
 		OpenVPN: config.OpenVPN{
-			Addr: types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+			Addr:               types.URL{URL: &url.URL{Scheme: "tcp", Host: "127.0.0.1:9000"}},
+			AuthPendingTimeout: config.Defaults.OpenVPN.AuthPendingTimeout,
+			CommandTimeout:     config.Defaults.OpenVPN.CommandTimeout,
 		},
 	}
 }
@@ -667,4 +697,49 @@ func TestValidateSSFRequiresManagementClient(t *testing.T) {
 	err := config.Validate(config.Plugin, &conf)
 
 	require.EqualError(t, err, "ssf.enabled requires the OpenVPN management interface")
+}
+
+func TestValidateRejectsUnusableValues(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name   string
+		modify func(conf *config.Config)
+		err    string
+	}{
+		{
+			"zero auth pending timeout",
+			func(conf *config.Config) { conf.OpenVPN.AuthPendingTimeout = 0 },
+			"openvpn.auth-pending-timeout must be at least 1s",
+		},
+		{
+			"auth pending timeout below 1s",
+			func(conf *config.Config) { conf.OpenVPN.AuthPendingTimeout = 500 * time.Millisecond },
+			"openvpn.auth-pending-timeout must be at least 1s",
+		},
+		{
+			"negative command timeout",
+			func(conf *config.Config) { conf.OpenVPN.CommandTimeout = -10 * time.Second },
+			"openvpn.command-timeout must be greater than 0",
+		},
+		{
+			"base URL with query",
+			func(conf *config.Config) { conf.HTTP.BaseURL.RawQuery = "x=1" },
+			"http.baseurl must not have a query or a fragment",
+		},
+		{
+			"base URL with fragment",
+			func(conf *config.Config) { conf.HTTP.BaseURL.Fragment = "login" },
+			"http.baseurl must not have a query or a fragment",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := validConfig()
+			tc.modify(&conf)
+
+			require.EqualError(t, config.Validate(config.ManagementClient, &conf), tc.err)
+		})
+	}
 }
