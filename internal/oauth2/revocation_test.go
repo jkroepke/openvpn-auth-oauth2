@@ -216,6 +216,46 @@ func TestClientIDReuse(t *testing.T) {
 	}
 }
 
+// TestCanceledBrowserRequest checks that a client is registered, and can be
+// revoked, if the browser goes away while OpenVPN accepts the client.
+func TestCanceledBrowserRequest(t *testing.T) {
+	t.Parallel()
+
+	suite := newRevocationSuite(t, true, false)
+	authURL := suite.connect(t, 1, 2, "Initial")
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, authURL, nil)
+	require.NoError(t, err)
+
+	errCh := make(chan error, 1)
+
+	go func() {
+		resp, err := suite.GetHTTPClient().Do(req)
+		if err == nil {
+			err = resp.Body.Close()
+		}
+
+		errCh <- err
+	}()
+
+	suite.ExpectMessage(t, "client-auth-nt 1 2")
+	cancel()
+	require.ErrorIs(t, <-errCh, context.Canceled)
+
+	// Give the server time to notice that the browser is gone.
+	time.Sleep(100 * time.Millisecond)
+	suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		assert.Equal(collect, 1, suite.GetSessionRegistry().Len())
+	}, time.Second, 10*time.Millisecond)
+
+	assert.Equal(t, 1, suite.revoke(t, 1))
+}
+
 // TestSSFSessionRevocation runs the receiver against the mock transmitter:
 // a session-revoked event for the logged-in user terminates the client.
 func TestSSFSessionRevocation(t *testing.T) {
