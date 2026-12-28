@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/lib/openvpn-auth-oauth2/internal/management"
 	"github.com/jkroepke/openvpn-auth-oauth2/v2/lib/openvpn-auth-oauth2/internal/util"
@@ -37,6 +36,7 @@ type Client struct {
 	ClientConfig         string
 
 	ClientID      uint64 // A unique identifier for the client
+	KeyID         uint64 // The number of the client's authentication, starting at 0
 	estimatedSize int    // Pre-calculated size for buildMessage() method
 }
 
@@ -69,11 +69,17 @@ func NewClient(clientID uint64, envArray util.List) (*Client, error) {
 }
 
 func (c *Client) GetConnectMessage() string {
-	return c.buildMessage(">CLIENT:CONNECT,", time.Now().Unix(), true)
+	return c.buildMessage(">CLIENT:CONNECT,", true)
+}
+
+// GetReauthMessage returns the message for a renegotiation of a client that was
+// accepted before.
+func (c *Client) GetReauthMessage() string {
+	return c.buildMessage(">CLIENT:REAUTH,", true)
 }
 
 func (c *Client) GetDisconnectMessage() string {
-	return c.buildMessage(">CLIENT:DISCONNECT,", 0, false)
+	return c.buildMessage(">CLIENT:DISCONNECT,", false)
 }
 
 func (c *Client) WriteToAuthFile(auth string) error {
@@ -122,12 +128,12 @@ func (c *Client) WriteAuthPending(resp *management.Response) error {
 
 // buildMessage constructs a management-protocol message with the given header
 // and appends all non-internal environment variables as CLIENT:ENV lines.
-func (c *Client) buildMessage(header string, connectionID int64, includeConnectionID bool) string {
+func (c *Client) buildMessage(header string, includeKeyID bool) string {
 	sb := strings.Builder{}
 
 	estimatedSize := len(header) + c.estimatedSize
-	if includeConnectionID {
-		estimatedSize += 21 // comma plus the longest base-10 int64
+	if includeKeyID {
+		estimatedSize += 21 // comma plus the longest base-10 uint64
 	}
 
 	sb.Grow(estimatedSize)
@@ -138,9 +144,9 @@ func (c *Client) buildMessage(header string, connectionID int64, includeConnecti
 
 	_, _ = sb.Write(strconv.AppendUint(numberBuffer[:0], c.ClientID, 10))
 
-	if includeConnectionID {
+	if includeKeyID {
 		sb.WriteByte(',')
-		_, _ = sb.Write(strconv.AppendInt(numberBuffer[:0], connectionID, 10))
+		_, _ = sb.Write(strconv.AppendUint(numberBuffer[:0], c.KeyID, 10))
 	}
 
 	for key, value := range c.env {

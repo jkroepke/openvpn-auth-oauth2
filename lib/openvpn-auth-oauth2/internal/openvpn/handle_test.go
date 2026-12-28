@@ -61,11 +61,11 @@ func TestHandleAuthUserPassVerifyPendingFileWriteFailure(t *testing.T) {
 
 	require.Equal(t, c.OpenVPNPluginFuncError, <-statusCh)
 
-	pendingRespCh, err := handle.managementClient.RegisterPendingPoller(clientID)
+	pendingRespCh, err := handle.managementClient.RegisterPendingPoller(clientID, 0)
 	require.NoError(t, err)
 	require.NotNil(t, pendingRespCh)
 
-	handle.managementClient.CancelPendingPoller(clientID)
+	handle.managementClient.CancelPendingPoller(clientID, 0)
 }
 
 //nolint:paralleltest // handleAuthUserPassVerify increments the package-level clientIDCounter.
@@ -117,6 +117,9 @@ func TestHandleAuthUserPassVerifyFinalAuthFileWriteFailure(t *testing.T) {
 			managementConn.SendMessagef(t, testCase.command, clientID)
 			managementConn.ExpectMessage(t, testCase.expectedCommand)
 			require.NoFileExists(t, authControlFile)
+
+			_, _, reauth := clientContext.startAuthentication()
+			require.False(t, reauth, "the client never connected, so its next authentication is no renegotiation")
 		})
 	}
 }
@@ -153,11 +156,11 @@ func TestHandleAuthUserPassVerifyCancelsPendingPoller(t *testing.T) {
 	}, time.Second, 10*time.Millisecond)
 	require.Contains(t, logger.String(), "context canceled")
 
-	pendingRespCh, err := handle.managementClient.RegisterPendingPoller(clientID)
+	pendingRespCh, err := handle.managementClient.RegisterPendingPoller(clientID, 0)
 	require.NoError(t, err)
 	require.NotNil(t, pendingRespCh)
 
-	handle.managementClient.CancelPendingPoller(clientID)
+	handle.managementClient.CancelPendingPoller(clientID, 0)
 }
 
 func newConnectedTestPluginHandle(t *testing.T) (*PluginHandle, *testsuite.Conn) {
@@ -207,13 +210,84 @@ func startTestClientAuth(
 		statusCh <- handle.handleAuthUserPassVerify(envp, clientContext)
 	}()
 
-	require.Regexp(t, fmt.Sprintf(`^>CLIENT:CONNECT,%d,\d+$`, clientID), managementConn.ReadLine(t))
+	require.Equal(t, fmt.Sprintf(">CLIENT:CONNECT,%d,0", clientID), managementConn.ReadLine(t))
+	readTestClientEnv(t, managementConn)
+
+	return statusCh
+}
+
+func readTestClientEnv(t *testing.T, managementConn *testsuite.Conn) {
+	t.Helper()
 
 	for line := managementConn.ReadLine(t); line != ">CLIENT:ENV,END"; line = managementConn.ReadLine(t) {
 		require.Contains(t, line, ">CLIENT:ENV,")
 	}
+}
 
-	return statusCh
+// The daemon finds the refresh token of a client by its client ID, so the ID
+// must not change when the client renegotiates.
+//
+//nolint:paralleltest // handleAuthUserPassVerify increments the package-level clientIDCounter.
+func TestHandleAuthUserPassVerifyKeepsClientIDOnRenegotiation(t *testing.T) {
+	clientIDCounter.Store(0)
+	t.Cleanup(func() {
+		clientIDCounter.Store(0)
+	})
+
+	testDir := t.TempDir()
+	authControlFile := filepath.Join(testDir, "auth-control")
+	authPendingFile := filepath.Join(testDir, "auth-pending")
+
+	createOpenVPNFile(t, authControlFile)
+	createOpenVPNFile(t, authPendingFile)
+
+	env := append(
+		validAuthUserPassVerifyEnv(),
+		"auth_control_file="+authControlFile,
+		"auth_pending_file="+authPendingFile,
+	)
+
+	handle, managementConn := newConnectedTestPluginHandle(t)
+	clientContext := &ClientContext{}
+
+	statusCh := startTestClientAuth(t, handle, managementConn, 1, env, clientContext)
+
+	managementConn.SendMessagef(t, "client-auth-nt 1 0")
+	managementConn.ExpectMessage(t, "SUCCESS: client-auth command succeeded")
+	require.Equal(t, c.OpenVPNPluginFuncSuccess, <-statusCh)
+
+	reauth := func(keyID int) <-chan c.OpenVPNPluginFuncStatus {
+		envp := newTestEnvp(t, env)
+		reauthCh := make(chan c.OpenVPNPluginFuncStatus, 1)
+
+		go func() {
+			reauthCh <- handle.handleAuthUserPassVerify(envp, clientContext)
+		}()
+
+		require.Equal(t, fmt.Sprintf(">CLIENT:REAUTH,1,%d", keyID), managementConn.ReadLine(t))
+		readTestClientEnv(t, managementConn)
+
+		return reauthCh
+	}
+
+	statusCh = reauth(1)
+
+	managementConn.SendMessagef(t, `client-pending-auth 1 1 "WEB_AUTH::https://example.com/auth" 300`)
+	managementConn.ExpectMessage(t, "SUCCESS: client-pending-auth command succeeded")
+	require.Equal(t, c.OpenVPNPluginFuncDeferred, <-statusCh)
+
+	// The next renegotiation replaces the pending one, whose answer is refused.
+	statusCh = reauth(2)
+
+	managementConn.SendMessagef(t, "client-auth-nt 1 1")
+	managementConn.ExpectMessage(t, "ERROR: client-auth command failed")
+	managementConn.SendMessagef(t, "client-auth-nt 1 2")
+	managementConn.ExpectMessage(t, "SUCCESS: client-auth command succeeded")
+	require.Equal(t, c.OpenVPNPluginFuncSuccess, <-statusCh)
+
+	content, err := os.ReadFile(authControlFile)
+	require.NoError(t, err)
+	require.NotEqual(t, "1", string(content), "the replaced authentication must not be accepted")
 }
 
 // createOpenVPNFile creates an empty file at path, as OpenVPN does for
@@ -343,7 +417,7 @@ func TestAwaitDeferredDecisionLate(t *testing.T) {
 
 			handle, managementConn := newConnectedTestPluginHandle(t)
 
-			respCh, err := handle.managementClient.RegisterPendingPoller(clientID)
+			respCh, err := handle.managementClient.RegisterPendingPoller(clientID, 0)
 			require.NoError(t, err)
 
 			timeout := 5 * time.Second
@@ -356,7 +430,7 @@ func TestAwaitDeferredDecisionLate(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				handle.awaitDeferredDecision(handle.logger, openVPNClient, &ClientContext{}, clientID, timeout, respCh, true)
+				handle.awaitDeferredDecision(handle.logger, openVPNClient, &ClientContext{}, timeout, respCh, true)
 			}()
 
 			if testCase.command != "" {

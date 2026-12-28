@@ -44,7 +44,7 @@ func TestNewClient_Full(t *testing.T) {
 		slices.Sort(message)
 
 		require.Equal(t, []string{
-			">CLIENT:CONNECT,12345,946684800",
+			">CLIENT:CONNECT,12345,0",
 			">CLIENT:ENV,END",
 			">CLIENT:ENV,common_name=testuser",
 			">CLIENT:ENV,password=testpassword",
