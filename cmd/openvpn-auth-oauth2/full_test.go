@@ -48,9 +48,7 @@ func TestFull(t *testing.T) {
 			managementInterface, err := nettest.NewLocalListener("tcp")
 			require.NoError(t, err)
 
-			httpListener, err := nettest.NewLocalListener("tcp")
-			require.NoError(t, err)
-			require.NoError(t, httpListener.Close())
+			httpListener := freeListener(t)
 
 			conf := config.Config{}
 			resourceServer, _, clientCredentials := testsuite.New(&conf).SetupOIDCServer(t, httpListener, nil)
