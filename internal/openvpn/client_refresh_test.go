@@ -2,6 +2,7 @@ package openvpn_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -148,7 +149,7 @@ func TestSilentAuthenticationEnforcesUniqueUser(t *testing.T) {
 
 			suite := testsuite.New(&conf)
 			errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
-			suite.GetOpenVPNClient().SetOAuth2Client(&storedProfileOAuth2Client{storedProfiles: []string{"selected"}})
+			suite.GetOpenVPNClient().SetOAuth2Client(&storedProfileOAuth2Client{storedProfiles: []string{"selected"}, availableProfiles: []string{"first", "selected"}})
 			suite.ExpectVersionAndReleaseHold(t)
 
 			suite.SendMessagef(
@@ -211,7 +212,7 @@ func TestSilentReAuthenticationUsesStoredSelectedProfile(t *testing.T) {
 
 	suite := testsuite.New(&conf)
 	errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
-	oauth2Client := &storedProfileOAuth2Client{storedProfiles: []string{"selected"}}
+	oauth2Client := &storedProfileOAuth2Client{storedProfiles: []string{"selected"}, availableProfiles: []string{"first", "selected"}}
 	suite.GetOpenVPNClient().SetOAuth2Client(oauth2Client)
 	suite.ExpectVersionAndReleaseHold(t)
 
@@ -226,7 +227,7 @@ func TestSilentReAuthenticationUsesStoredSelectedProfile(t *testing.T) {
 		"push \"route 10.2.0.0 255.255.0.0\"\r\n"+
 		"END")
 	suite.SendMessagef(t, "SUCCESS: client-auth command succeeded")
-	require.Zero(t, oauth2Client.resolveCalls.Load())
+	require.EqualValues(t, 1, oauth2Client.resolveCalls.Load())
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		registered := oauth2Client.registeredClients()
 		if !assert.Len(collect, registered, 1) {
@@ -251,58 +252,74 @@ func TestSilentReAuthenticationUsesStoredSelectedProfile(t *testing.T) {
 	}
 }
 
-func TestSilentReAuthenticationAsksForProfileIfNoneIsStored(t *testing.T) {
+func TestSilentReAuthenticationAsksForProfile(t *testing.T) {
 	t.Parallel()
 
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
+	for _, tc := range []struct {
+		name      string
+		stored    []string
+		available []string
+		err       error
+	}{
+		{name: "none is stored", available: []string{"first", "selected"}},
+		{name: "stored one is no longer available", stored: []string{"selected"}, available: []string{"first"}},
+		{name: "no profile is available", stored: []string{"selected"}},
+		{name: "stored one can't be checked", stored: []string{"selected"}, err: errors.New("no such key: profiles")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-	conf := config.Defaults
-	conf.OAuth2.Refresh.Enabled = true
-	conf.OAuth2.Refresh.ValidateUser = true
-	conf.OpenVPN.AuthTokenUser = false
-	conf.OpenVPN.ClientConfig.Enabled = true
-	conf.OpenVPN.ClientConfig.Strategy = config.OpenVPNConfigStrategyUserSelector
-	conf.OpenVPN.ClientConfig.Path = configtypes.FS{
-		FS: fstest.MapFS{
-			"first.conf": {
-				Data: []byte("push \"route 10.1.0.0 255.255.0.0\"\n"),
-			},
-			"selected.conf": {
-				Data: []byte("push \"route 10.2.0.0 255.255.0.0\"\n"),
-			},
-		},
-	}
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
 
-	suite := testsuite.New(&conf)
-	errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
-	oauth2Client := &storedProfileOAuth2Client{}
-	suite.GetOpenVPNClient().SetOAuth2Client(oauth2Client)
-	suite.ExpectVersionAndReleaseHold(t)
+			conf := config.Defaults
+			conf.OAuth2.Refresh.Enabled = true
+			conf.OAuth2.Refresh.ValidateUser = true
+			conf.OpenVPN.AuthTokenUser = false
+			conf.OpenVPN.ClientConfig.Enabled = true
+			conf.OpenVPN.ClientConfig.Strategy = config.OpenVPNConfigStrategyUserSelector
+			conf.OpenVPN.ClientConfig.Path = configtypes.FS{
+				FS: fstest.MapFS{
+					"first.conf": {
+						Data: []byte("push \"route 10.1.0.0 255.255.0.0\"\n"),
+					},
+					"selected.conf": {
+						Data: []byte("push \"route 10.2.0.0 255.255.0.0\"\n"),
+					},
+				},
+			}
 
-	suite.SendMessagef(
-		t,
-		">CLIENT:REAUTH,1,3\r\n>CLIENT:ENV,untrusted_ip=127.0.0.1\r\n>CLIENT:ENV,common_name=test\r\n"+
-			">CLIENT:ENV,session_id=session_id\r\n>CLIENT:ENV,session_state=AuthenticatedEmptyUser\r\n"+
-			">CLIENT:ENV,IV_SSO=webauth\r\n>CLIENT:ENV,END",
-	)
+			suite := testsuite.New(&conf)
+			errOpenVPNClientCh := suite.SetupManagementEnvironment(ctx, t, nil)
+			oauth2Client := &storedProfileOAuth2Client{storedProfiles: tc.stored, availableProfiles: tc.available, resolveErr: tc.err}
+			suite.GetOpenVPNClient().SetOAuth2Client(oauth2Client)
+			suite.ExpectVersionAndReleaseHold(t)
 
-	line, err := readOpenVPNManagementLine(t, suite, time.Second)
-	require.NoError(t, err)
-	require.Contains(t, line, `client-pending-auth 1 3 "WEB_AUTH::`)
-	suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
-	require.EqualValues(t, 1, oauth2Client.resolveCalls.Load())
-	require.Empty(t, oauth2Client.registeredClients())
+			suite.SendMessagef(
+				t,
+				">CLIENT:REAUTH,1,3\r\n>CLIENT:ENV,untrusted_ip=127.0.0.1\r\n>CLIENT:ENV,common_name=test\r\n"+
+					">CLIENT:ENV,session_id=session_id\r\n>CLIENT:ENV,session_state=AuthenticatedEmptyUser\r\n"+
+					">CLIENT:ENV,IV_SSO=webauth\r\n>CLIENT:ENV,END",
+			)
 
-	require.NoError(t, suite.GetManagementInterfaceConn().Close())
+			line, err := readOpenVPNManagementLine(t, suite, time.Second)
+			require.NoError(t, err)
+			require.Contains(t, line, `client-pending-auth 1 3 "WEB_AUTH::`)
+			suite.SendMessagef(t, "SUCCESS: client-pending-auth command succeeded")
+			require.EqualValues(t, 1, oauth2Client.resolveCalls.Load())
+			require.Empty(t, oauth2Client.registeredClients())
 
-	select {
-	case err := <-errOpenVPNClientCh:
-		if err != nil {
-			require.ErrorIs(t, err, io.ErrUnexpectedEOF, suite.Logs())
-		}
-	case <-time.After(time.Second):
-		t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+			require.NoError(t, suite.GetManagementInterfaceConn().Close())
+
+			select {
+			case err := <-errOpenVPNClientCh:
+				if err != nil {
+					require.ErrorIs(t, err, io.ErrUnexpectedEOF, suite.Logs())
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("timeout waiting for connection to close. Logs:\n\n%s", suite.Logs())
+			}
+		})
 	}
 }
 
@@ -443,10 +460,12 @@ type registeredClient struct {
 }
 
 type storedProfileOAuth2Client struct {
-	registered     []registeredClient
-	storedProfiles []string
-	mu             sync.Mutex
-	resolveCalls   atomic.Int32
+	resolveErr        error
+	registered        []registeredClient
+	storedProfiles    []string
+	availableProfiles []string
+	mu                sync.Mutex
+	resolveCalls      atomic.Int32
 }
 
 func storedProfileIdentity() sessionregistry.Identity {
@@ -483,7 +502,7 @@ func (c *storedProfileOAuth2Client) ResolveClientConfigNames(
 ) ([]string, error) {
 	c.resolveCalls.Add(1)
 
-	return []string{"first", "selected"}, nil
+	return c.availableProfiles, c.resolveErr
 }
 
 func (c *storedProfileOAuth2Client) ClientDisconnect(context.Context, *slog.Logger, connection.Client) {
