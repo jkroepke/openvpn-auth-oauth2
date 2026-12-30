@@ -196,7 +196,7 @@ jobs:
       - goreleaser
       - lint
       - super-lint
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-slim
     permissions: {}
     steps:
       - name: verify checks passed
