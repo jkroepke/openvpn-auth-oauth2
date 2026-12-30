@@ -207,7 +207,7 @@ jobs:
   publish:
     name: Publish package
     environment: Publish
-    # The Release and Create Tag workflows start CI on a new tag by workflow_dispatch.
+    # The semrel job and the Create Tag workflow start CI on a new tag by workflow_dispatch.
     if: >-
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
       && startsWith(github.ref, 'refs/tags/v')
@@ -321,3 +321,80 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+  # Updates the release pull request of semrel. When that pull request was merged,
+  # semrel tags the merged commit, and the CI run on the tag publishes the release.
+  semrel:
+    name: semrel
+    if: github.ref == 'refs/heads/main'
+    needs:
+      - build
+      - lint
+      - goreleaser
+      - super-lint
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: semrel
+      cancel-in-progress: false
+    permissions:
+      actions: write # start CI on the new tag
+      contents: write # push the release branch and the tag
+      pull-requests: write # manage the release pull request
+    env:
+      # Don't comment on the pull requests that are part of a release.
+      SEMREL_PLUGIN_COMMENT_ON_PRS: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: 'true' # semrel pushes with git
+          fetch-depth: 0
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+
+      - name: Install semrel
+        run: go install "github.com/SemRels/semrel/cmd/semrel@${VERSION}"
+        env:
+          # renovate: github=SemRels/semrel
+          VERSION: v0.32.1
+
+      # Installs the plugin versions and checks the checksums of .semrel.lock.
+      - name: Install semrel plugins
+        run: semrel plugin restore
+
+      - name: Configure git identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Tag the merged release pull request
+        id: release
+        run: semrel release --github-output
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # A tag pushed with GITHUB_TOKEN does not trigger the tag push run of CI,
+      # but a workflow_dispatch does.
+      - name: Start CI on the new tag
+        if: steps.release.outputs.released == 'true'
+        run: gh workflow run ci.yaml --ref "$TAG"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release.outputs.tag }}
+
+      # CI runs can finish out of order. A run on an older commit would drop newer
+      # changes from the release pull request, so only the run on the latest does this.
+      - name: Update the release pull request
+        run: |
+          latest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [[ "$latest" != "$GITHUB_SHA" ]]; then
+            echo "main is at $latest, the CI run on that commit updates the release pull request"
+            exit 0
+          fi
+
+          semrel release-pr --github-output
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
