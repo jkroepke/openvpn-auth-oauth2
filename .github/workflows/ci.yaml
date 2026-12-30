@@ -86,6 +86,23 @@ jobs:
           persist-credentials: 'false'
           fetch-depth: 0
 
+      # Shows what semrel would do. It runs before setup-go, because the action
+      # installs its own version of Go.
+      - name: semrel release --dry-run
+        uses: SemRels/semrel@b7b407d697afdfe21b323d445c61456d88d0dd88 # v0.32.1
+        with:
+          dry-run: 'true'
+        env:
+          # semrel skips pull requests, unless this variable names the branch.
+          CI_COMMIT_BRANCH: ${{ github.event.repository.default_branch }}
+
+      - name: semrel release-pr --dry-run
+        run: |
+          "$RUNNER_TEMP/semrel" plugin restore
+          "$RUNNER_TEMP/semrel" release-pr --dry-run
+        env:
+          CI_COMMIT_BRANCH: ${{ github.event.repository.default_branch }}
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
@@ -349,42 +366,28 @@ jobs:
           persist-credentials: 'true' # semrel pushes with git
           fetch-depth: 0
 
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: 'go.mod'
-          cache: false
-
-      - name: Install semrel
-        run: go install "github.com/SemRels/semrel/cmd/semrel@${VERSION}"
-        env:
-          # renovate: github=SemRels/semrel
-          VERSION: v0.32.1
-
-      # Installs the plugin versions and checks the checksums of .semrel.lock.
-      - name: Install semrel plugins
-        run: semrel plugin restore
-
       - name: Configure git identity
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Tag the merged release pull request
-        id: release
-        run: semrel release --github-output
+        id: semrel
+        uses: SemRels/semrel@b7b407d697afdfe21b323d445c61456d88d0dd88 # v0.32.1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # A tag pushed with GITHUB_TOKEN does not trigger the tag push run of CI,
       # but a workflow_dispatch does.
       - name: Start CI on the new tag
-        if: steps.release.outputs.released == 'true'
+        if: steps.semrel.outputs.released == 'true'
         run: gh workflow run ci.yaml --ref "$TAG"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ steps.release.outputs.tag }}
+          TAG: ${{ steps.semrel.outputs.version }}
 
+      # The action only runs "semrel release", so this step uses its semrel binary.
       # CI runs can finish out of order. A run on an older commit would drop newer
       # changes from the release pull request, so only the run on the latest does this.
       - name: Update the release pull request
@@ -395,6 +398,7 @@ jobs:
             exit 0
           fi
 
-          semrel release-pr --github-output
+          "$RUNNER_TEMP/semrel" plugin restore
+          "$RUNNER_TEMP/semrel" release-pr
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
