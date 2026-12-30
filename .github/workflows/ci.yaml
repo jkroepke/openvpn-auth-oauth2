@@ -97,13 +97,6 @@ jobs:
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
-      - name: Write gpg sign key
-        if: env.GPG_KEY != null
-        run: echo "$GPG_KEY" > "$GPG_KEY_PATH"
-        env:
-          GPG_KEY_PATH: "${{ secrets.GPG_KEY_PATH }}"
-          GPG_KEY: ${{ secrets.GPG_KEY }}
-
       - name: go build (with goreleaser)
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
@@ -263,7 +256,7 @@ jobs:
           GPG_KEY_ID: ${{ vars.GPG_KEY_ID }}
           GPG_KEY: ${{ secrets.GPG_KEY }}
           GPG_PASSPHRASE: ${{ secrets.NFPM_PASSPHRASE }}
-          GPG_KEY_PATH: "${{ secrets.GPG_KEY_PATH }}"
+          GPG_KEY_PATH: ${{ runner.temp }}/gpg.key
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -292,7 +285,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
           NFPM_OPENVPN-AUTH-OAUTH2_PASSPHRASE: ${{ secrets.NFPM_PASSPHRASE }}
-          GPG_KEY_PATH: ${{ secrets.GPG_KEY_PATH }}
+          GPG_KEY_PATH: ${{ runner.temp }}/gpg.key
 
       - name: Release APT repository
         run: |
