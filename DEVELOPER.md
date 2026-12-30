@@ -37,7 +37,7 @@ All Markdown files in `docs/` are mirrored in the GitHub wiki. The file `Home.md
 
 ## Releases
 
-[semrel](https://www.semrel.io/guide/release-pr/) prepares releases from the commits on `main`. Its configuration is in `.semrel.yaml`, and `.github/workflows/release.yaml` runs it on every push to `main`:
+[semrel](https://www.semrel.io/guide/release-pr/) prepares releases from the commits on `main`. Its configuration is in `.semrel.yaml`, and the `semrel` job in `.github/workflows/ci.yaml` runs it on every push to `main` after the other jobs passed:
 
 1. semrel keeps one pull request named `chore(release): vX.Y.Z` open. It contains the new `CHANGELOG.md` entry and is updated with every merge. `feat` commits raise the minor version, `fix` commits raise the patch version, and `!` marks a breaking change that raises the major version. Other commits don't cause a release.
 2. A maintainer selects **Approve workflows to run** on that pull request, because GitHub holds back the checks of pull requests opened by a workflow, and merges it. Keep the title: squash merges have no commit body, so semrel recognizes the release by its title.
