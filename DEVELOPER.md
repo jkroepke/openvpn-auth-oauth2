@@ -35,6 +35,18 @@ For a step-by-step sequence diagram see `docs/Home.md`.
 
 All Markdown files in `docs/` are mirrored in the GitHub wiki. The file `Home.md` explains the authentication sequence using a diagram. `Configuration.md` contains an extensive YAML configuration example and documents all command-line options and environment variables.
 
+## Releases
+
+[semrel](https://www.semrel.io/guide/release-pr/) prepares releases from the commits on `main`. Its configuration is in `.semrel.yaml`, and `.github/workflows/release.yaml` runs it on every push to `main`:
+
+1. semrel keeps one pull request named `chore(release): vX.Y.Z` open. It contains the new `CHANGELOG.md` entry and is updated with every merge. `feat` commits raise the minor version, `fix` commits raise the patch version, and `!` marks a breaking change that raises the major version. Other commits don't cause a release.
+2. A maintainer selects **Approve workflows to run** on that pull request, because GitHub holds back the checks of pull requests opened by a workflow, and merges it. Keep the title: squash merges have no commit body, so semrel recognizes the release by its title.
+3. semrel tags the merged commit and starts CI on the tag. GoReleaser builds and publishes the release with the release notes from `.github/release.yml`.
+
+If a tag exists but CI did not start on it, run the CI workflow on that tag by hand. The Create Tag workflow still creates tags by hand, for example for prereleases. `semrel plugin update` updates the plugin versions in `.semrel.lock`.
+
+The major version is part of the Go module path. Before merging a release pull request for a new major version, change the path in `go.mod`, all imports and `.goreleaser.yaml`.
+
 ## What to Learn
 
 - **Go basics** – The codebase uses Go modules; use the Go version specified in [`go.mod`](go.mod).

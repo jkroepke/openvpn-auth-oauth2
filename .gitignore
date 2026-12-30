@@ -96,3 +96,7 @@ Test*.te*
 *.so
 .gocache/
 tmp/
+
+# semrel plugins and local usage data
+/.semrel/
+/.semrel-analytics.jsonl

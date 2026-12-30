@@ -18,9 +18,12 @@ jobs:
     permissions:
       contents: read
     steps:
+      # semrel labels its release pull request only after opening it, and a label
+      # added with GITHUB_TOKEN starts no new run.
       - name: check
         if: >-
-          !contains(github.event.pull_request.labels.*.name, '💥 breaking-change')
+          github.head_ref != 'semrel/release-main'
+          && !contains(github.event.pull_request.labels.*.name, '💥 breaking-change')
           && !contains(github.event.pull_request.labels.*.name, '✨ enhancement')
           && !contains(github.event.pull_request.labels.*.name, '🐞 bug')
           && !contains(github.event.pull_request.labels.*.name, '📖 docs')

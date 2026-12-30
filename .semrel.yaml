@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://registry.semrel.io/schemas/core/v1.json
+#
+# semrel calculates the next version from the commits on main and keeps one
+# release pull request open. Merging it creates the tag; CI then builds and
+# publishes the release with GoReleaser. See "Releases" in DEVELOPER.md.
+schemaVersion: 1
+branches:
+  - name: main
+tagPrefix: v
+rules:
+  - type: feat
+    bump: minor
+  - type: fix
+    bump: patch
+release_pr:
+  enabled: true
+  # Satisfies the required label check and keeps the release pull request out of
+  # the release notes (.github/release.yml).
+  labels:
+    - chore
+  # The DCO check requires a sign-off on every commit.
+  signoff: true
+  # Only manages the pull request. It is not listed under "plugins", because
+  # GoReleaser creates the GitHub release.
+  provider:
+    uses: "@semrel/provider-github"
