@@ -185,6 +185,25 @@ jobs:
           VALIDATE_XML: true
           VALIDATE_YAML: true
 
+  # The merge rules require only this job of the workflow. It is skipped, which
+  # counts as passed, unless one of the others fails or is cancelled.
+  fail:
+    name: fail
+    if: ${{ cancelled() || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure') }}
+    needs:
+      - build
+      - bench
+      - goreleaser
+      - lint
+      - super-lint
+    runs-on: ubuntu-26.04
+    permissions: {}
+    steps:
+      - name: verify checks passed
+        run: |
+          echo "Some checks have failed!"
+          exit 1
+
   publish:
     name: Publish package
     environment: Publish
