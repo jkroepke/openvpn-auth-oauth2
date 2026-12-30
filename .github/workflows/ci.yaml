@@ -26,7 +26,7 @@ jobs:
           persist-credentials: 'false'
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' }}"
 
@@ -69,7 +69,7 @@ jobs:
           persist-credentials: 'false'
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' }}"
 
@@ -87,12 +87,12 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' }}"
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           version: 0.15.2
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -129,7 +129,7 @@ jobs:
           persist-credentials: 'false'
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
+        with: # zizmor: ignore[cache-poisoning] No release artifacts.
           go-version-file: 'go.mod'
           cache: "${{ github.actor != 'renovate[bot]' }}"
 
@@ -217,6 +217,10 @@ jobs:
       - goreleaser
       - super-lint
     runs-on: ubuntu-26.04
+    # This job builds the release artifacts, so it can't read any cache that other
+    # jobs and workflow runs write. The action inputs alone are not enough:
+    # setup-zig always restores the Zig compiler from the cache.
+    cache-mode: none
     permissions:
       actions: write # start package-repos.yaml
       contents: write
@@ -232,11 +236,12 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: 'go.mod'
-          cache: true
+          cache: false
 
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
         with:
           version: 0.15.2
+          use-cache: false
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
