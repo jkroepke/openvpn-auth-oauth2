@@ -3,3 +3,9 @@ self-hosted-runner:
   labels:
     - ubuntu-26.04
     - ubuntu-26.04-arm
+
+# actionlint does not know this key yet.
+paths:
+  .github/workflows/ci.yaml:
+    ignore:
+      - 'unexpected key "cache-mode" for "job" section'

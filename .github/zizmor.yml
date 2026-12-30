@@ -1,5 +1,0 @@
-rules:
-  cache-poisoning:
-    disable: true
-  secrets-outside-env:
-    disable: true
