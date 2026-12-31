@@ -193,10 +193,10 @@ jobs:
           VALIDATE_YAML: true
 
   # The merge rules require only this job of the workflow. It is skipped, which
-  # counts as passed, unless one of the others fails or is cancelled.
+  # counts as passed, unless one of the others does not succeed.
   fail:
     name: fail
-    if: ${{ cancelled() || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'failure') }}
+    if: ${{ cancelled() || !success() }}
     needs:
       - build
       - bench
